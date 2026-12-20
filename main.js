@@ -1,6 +1,6 @@
 // main.js (COM SUPORTE A XLSX OU DOCX)
 
-const { app, BrowserWindow, ipcMain, dialog, Notification } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, Notification, shell } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const XLSX = require("xlsx");
@@ -283,6 +283,14 @@ function createWindow() {
       contextIsolation: true,
       preload: path.join(__dirname, "preload.js"),
     },
+  });
+
+  // Links externos (ex.: RemNote) abrem no navegador ou no app deles, não em outra janela do Study Tracker.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^(https?|remnote):\/\//i.test(url)) {
+      shell.openExternal(url).catch((error) => console.error("Não foi possível abrir o link:", error));
+    }
+    return { action: "deny" };
   });
 
   win.loadFile(path.join(__dirname, "index.html"));

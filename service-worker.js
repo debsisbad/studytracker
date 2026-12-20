@@ -1,4 +1,4 @@
-const CACHE_NAME = "study-tracker-v97.0.0";
+const CACHE_NAME = "study-tracker-v98.0.0";
 
 const APP_FILES = [
   "/studytracker/",
@@ -6,7 +6,11 @@ const APP_FILES = [
   "/studytracker/manifest.json",
   "/studytracker/version.json",
   "/studytracker/icons/icon-192.png",
-  "/studytracker/icons/icon-512.png"
+  "/studytracker/icons/icon-512.png",
+  "/studytracker/vendor/chart.umd.js",
+  "/studytracker/vendor/xlsx.full.min.js",
+  "/studytracker/vendor/supabase.js",
+  "/studytracker/vendor/tailwind.css"
 ];
 
 self.addEventListener("install", (event) => {

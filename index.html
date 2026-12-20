@@ -12,11 +12,10 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Study Tracker">
 
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>tailwind.config = { darkMode: "class" };</script>
-    <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <!-- Bibliotecas locais: o app abre completo mesmo sem internet. -->
+    <script src="./vendor/chart.umd.js"></script>
+    <script src="./vendor/xlsx.full.min.js"></script>
+    <script src="./vendor/supabase.js"></script>
 
     <style>
         html {
@@ -805,6 +804,8 @@
             }
         }
     </style>
+    <!-- Gerado por "npm run css" (o build.bat já faz isso). Fica depois do <style> para manter a mesma prioridade de antes. -->
+    <link rel="stylesheet" href="./vendor/tailwind.css">
 </head>
 
 <body class="bg-gray-50 text-gray-900 font-sans transition-colors duration-300 dark:bg-gray-950 dark:text-slate-100 min-h-screen">
@@ -1210,6 +1211,82 @@
             if (isMobileViewport()) renderMobileView(); else renderTopics();
         }
 
+        // Os formulários pedem total + erros; o app continua guardando total + acertos.
+        function showFieldError(input, text) {
+            input.setCustomValidity(text);
+            input.reportValidity();
+            input.addEventListener('input', () => input.setCustomValidity(''), { once: true });
+        }
+
+        function readQuestionErrors(totalId, errorsId, minimum = 0) {
+            const totalInput = document.getElementById(totalId);
+            const errorsInput = document.getElementById(errorsId);
+            if (!totalInput || !errorsInput) return null;
+            const questions = Math.max(0, Math.round(Number(totalInput.value) || 0));
+            const errors = Math.max(0, Math.round(Number(errorsInput.value) || 0));
+            if (questions < minimum) { showFieldError(totalInput, 'Informe ao menos uma questão feita.'); return null; }
+            if (questions > 0 && errorsInput.value === '') { showFieldError(errorsInput, 'Informe quantas errou. Se acertou todas, digite 0.'); return null; }
+            if (errors > questions) { showFieldError(errorsInput, 'Os erros não podem ser maiores que o total de questões.'); return null; }
+            return { questions, errors, correct: questions - errors };
+        }
+
+        function bindQuestionErrors(totalId, errorsId, previewId) {
+            const totalInput = document.getElementById(totalId);
+            const errorsInput = document.getElementById(errorsId);
+            const preview = document.getElementById(previewId);
+            if (!totalInput || !errorsInput || !preview) return;
+            const update = () => {
+                errorsInput.setCustomValidity('');
+                const total = Number(totalInput.value) || 0;
+                const errors = Number(errorsInput.value) || 0;
+                const right = total - errors;
+                preview.innerText = total > 0 && errorsInput.value !== '' && errors >= 0 && right >= 0
+                    ? `${right} ${right === 1 ? 'acerto' : 'acertos'} · ${Math.round((right / total) * 100)}%`
+                    : '';
+            };
+            totalInput.addEventListener('input', update);
+            errorsInput.addEventListener('input', update);
+            update();
+        }
+
+        function adjustManualQuestionTotals(st, questions, correct) {
+            const manual = st?.questionStatsOverride;
+            if (!manual || typeof manual !== 'object' || !questions) return;
+            const total = Math.max(0, (Math.round(Number(manual.questions)) || 0) + questions);
+            const right = Math.max(0, (Math.round(Number(manual.correct)) || 0) + correct);
+            st.questionStatsOverride = { questions: total, correct: Math.min(total, right) };
+        }
+
+        // Aceita somente links http(s) ou remnote://
+        function cleanNotebookUrl(value) {
+            const url = String(value || '').trim();
+            return /^(https?|remnote):\/\/\S+$/i.test(url) ? url : '';
+        }
+
+        function notebookLinkHtml(item) {
+            const args = `'${item.storageKey}','${escapeHtmlAttr(item.sessionId)}'`;
+            const cls = 'shrink-0 inline-flex items-center text-[10px] font-bold px-2 py-1 rounded-lg border border-indigo-300 dark:border-indigo-700 text-indigo-600 dark:text-indigo-200';
+            return item.notebookUrl
+                ? `<a href="${escapeHtmlAttr(item.notebookUrl)}" target="_blank" rel="noopener noreferrer" class="${cls}" title="Abrir as questões deste erro no RemNote">Abrir RemNote</a>
+                   <button type="button" onclick="editNotebookLink(${args})" class="${cls}" title="Trocar ou remover o link do RemNote">Editar link</button>`
+                : `<button type="button" onclick="editNotebookLink(${args})" class="${cls}" title="Adicionar o link do RemNote">+ RemNote</button>`;
+        }
+
+        function editNotebookLink(storageKey, sessionId) {
+            const find = () => userProgress[storageKey]?.sessions?.find(item => normalizeSession(item).id === sessionId);
+            const session = find();
+            if (!session) return;
+            showInputModal('Link do RemNote', 'Cole o link da página ou do tópico. Deixe em branco para remover.', session.notebookUrl || '', (value) => {
+                const raw = String(value || '').trim();
+                const url = cleanNotebookUrl(raw);
+                if (raw && !url) { showModal('Link inválido', 'O link precisa começar com https:// ou remnote://'); return; }
+                const current = find();
+                if (!current) return;
+                current.notebookUrl = url;
+                save();
+            });
+        }
+
         function showSessionModal(k, presetType = 'questions', afterSave = null) {
             ensure(k);
             const info = parseStorageKey(k);
@@ -1248,10 +1325,11 @@
                             <label class="text-xs font-bold text-gray-600 dark:text-slate-300">Questões
                               <input id="session-questions" type="number" min="0" value="0" class="mt-1 w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-950 border dark:border-gray-700 text-sm" />
                             </label>
-                            <label class="text-xs font-bold text-gray-600 dark:text-slate-300">Acertos
-                              <input id="session-correct" type="number" min="0" value="0" class="mt-1 w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-950 border dark:border-gray-700 text-sm" />
+                            <label class="text-xs font-bold text-gray-600 dark:text-slate-300">Erros
+                              <input id="session-errors" type="number" min="0" placeholder="Quantas errei" class="mt-1 w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-950 border dark:border-gray-700 text-sm" />
                             </label>
                           </div>
+                          <p id="session-score" class="text-xs font-semibold text-gray-500 dark:text-slate-400" aria-live="polite"></p>
                           <label class="flex items-center gap-2 text-xs font-semibold text-gray-600 dark:text-slate-300"><input id="session-consulted" type="checkbox" class="accent-indigo-600" /> Consultei o material antes de responder</label>
                           <fieldset class="p-3 rounded-xl border border-gray-200 dark:border-gray-700">
                             <legend class="px-1 text-xs font-bold text-gray-600 dark:text-slate-300">Caderno de erros</legend>
@@ -1260,8 +1338,16 @@
                               Incluir no caderno de erros?
                             </label>
                             <p class="mt-2 text-[10px] text-gray-500 dark:text-slate-400">Ao incluir, a primeira revisão será agendada automaticamente para daqui a 3 dias.</p>
+                            <label class="block mt-3 text-xs font-bold text-gray-600 dark:text-slate-300">Link do RemNote (opcional)
+                              <input id="session-notebook-url" type="text" inputmode="url" placeholder="https://www.remnote.com/..." class="mt-1 w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-950 border dark:border-gray-700 text-sm font-normal" />
+                            </label>
                           </fieldset>
                         </div>`;
+            bindQuestionErrors('session-questions', 'session-errors', 'session-score');
+            // Colar o link já inclui a sessão no caderno de erros.
+            document.getElementById('session-notebook-url')?.addEventListener('input', (event) => {
+                if (event.target.value.trim()) document.getElementById('include-error-notebook').checked = true;
+            });
             const allowedSessionTypes = scheduledReview ? ['review'] : ['first', 'questions', 'random'];
             const selectedSessionType = allowedSessionTypes.includes(presetType) ? presetType : 'questions';
             const presetRadio = document.querySelector(`input[name="session-type"][value="${selectedSessionType}"]`);
@@ -1278,14 +1364,16 @@
             saveBtn.type = 'button'; saveBtn.innerText = 'Salvar sessão';
             saveBtn.className = 'px-5 py-2 rounded-xl text-sm font-semibold bg-indigo-600 text-white';
             saveBtn.onclick = () => {
-                const qInput = document.getElementById('session-questions');
-                const cInput = document.getElementById('session-correct');
-
-                const questions = qInput && qInput.value !== '' ? Math.max(0, parseInt(qInput.value, 10) || 0) : 0;
-                const correct = cInput && cInput.value !== '' ? Math.max(0, parseInt(cInput.value, 10) || 0) : 0;
-
-                if (correct > questions) {
-                    showModal('Erro', 'Os acertos não podem ser maiores que a quantidade de questões.');
+                const score = readQuestionErrors('session-questions', 'session-errors');
+                if (!score) return;
+                const { questions, correct } = score;
+                const rawNotebookUrl = document.getElementById('session-notebook-url')?.value.trim() || '';
+                const notebookUrl = cleanNotebookUrl(rawNotebookUrl);
+                if (rawNotebookUrl && !notebookUrl) {
+                    const urlInput = document.getElementById('session-notebook-url');
+                    urlInput.setCustomValidity('O link precisa começar com https:// ou remnote://');
+                    urlInput.reportValidity();
+                    urlInput.addEventListener('input', () => urlInput.setCustomValidity(''), { once: true });
                     return;
                 }
                 const now = Date.now();
@@ -1302,6 +1390,7 @@
                     errorType: '',
                     note: '',
                     errorReviewDays,
+                    notebookUrl: errorReviewDays.length ? notebookUrl : '',
                     errorReviewDone: {}
                 });
                 const st = userProgress[k];
@@ -1309,14 +1398,7 @@
                 // Se houver um total manual cadastrado, ele funciona como uma base acumulada.
                 // Novas sessões devem somar a essa base; caso contrário, o modal
                 // "Questões do tópico" continuaria mostrando o mesmo valor antigo.
-                if (st.questionStatsOverride && typeof st.questionStatsOverride === 'object' && questions > 0) {
-                    const previousQuestions = Math.max(0, Math.round(Number(st.questionStatsOverride.questions) || 0));
-                    const previousCorrect = Math.max(0, Math.min(previousQuestions, Math.round(Number(st.questionStatsOverride.correct) || 0)));
-                    st.questionStatsOverride = {
-                        questions: previousQuestions + questions,
-                        correct: previousCorrect + correct
-                    };
-                }
+                adjustManualQuestionTotals(st, questions, correct);
 
                 st.sessions.push(session);
                 st.q = true;
@@ -1394,9 +1476,18 @@
             return normalizeTagsList(subject?.tags || []).some(t => normKey(t) === wanted);
         }
 
+        // Último contato com o tópico: aula, revisão, questões, teste ou caderno de erros.
+        const MIN_TEST_GAP_MS = 3 * 86400000;
+        function topicLastContact(st) {
+            return topicSessions(st).reduce(
+                (latest, session) => Math.max(latest, session.at),
+                Math.max(Number(st?.aulaAt) || 0, Number(st?.lastR) || 0)
+            );
+        }
+
         function randomTestCandidates() {
             const now = Date.now();
-            const minGap = 3 * 86400000;
+            const minGap = MIN_TEST_GAP_MS;
             const out = [];
             edital.forEach((subject, sIdx) => {
                 if (!activeSubjectAllowed(subject) || isHiddenInCycle(subject)) return;
@@ -1404,8 +1495,7 @@
                     const k = `ST_${sIdx}_${tIdx}`;
                     const st = userProgress[k];
                     if (!st?.q) return;
-                    const sessions = topicSessions(st);
-                    const lastContact = Math.max(Number(st.lastR) || 0, sessions.length ? sessions[sessions.length - 1].at : 0, Number(st.aulaAt) || 0);
+                    const lastContact = topicLastContact(st);
                     if (lastContact && now - lastContact < minGap) return;
                     const pct = recentTopicPercent(st);
                     const priority = subject.priority === 'important' ? 30 : subject.priority === 'primary' ? 15 : 0;
@@ -1947,6 +2037,7 @@
                 difficulty: String(s.difficulty || 'medium'),
                 errorType: String(s.errorType || ''),
                 note: String(s.note || ''),
+                notebookUrl: cleanNotebookUrl(s.notebookUrl),
                 agendaIndex: Number.isInteger(Number(s.agendaIndex)) && Number(s.agendaIndex) >= 0 && Number(s.agendaIndex) <= 8 ? Number(s.agendaIndex) : null,
                 errorReviewDays,
                 errorReviewDone: (s.errorReviewDone && typeof s.errorReviewDone === 'object') ? { ...s.errorReviewDone } : {},
@@ -1995,6 +2086,7 @@
                                 sessionId: session.id,
                                 days,
                                 includedAt: session.at,
+                                notebookUrl: session.notebookUrl,
                                 dueAt: addDays(session.at, days),
                                 done: session.errorReviewDone?.[days] === true,
                                 corrected: session.errorCorrected === true,
@@ -2012,6 +2104,7 @@
                                 sessionId: session.id,
                                 days: retry.days,
                                 includedAt: session.at,
+                                notebookUrl: session.notebookUrl,
                                 dueAt: retry.dueAt,
                                 done: retry.done === true,
                                 corrected: session.errorCorrected === true,
@@ -2036,6 +2129,21 @@
             if (indicator) indicator.classList.toggle('hidden', !hasDueErrorNotebookReview());
         }
 
+        // Ao desmarcar: tira o resultado do desempenho e a próxima revisão que ele havia agendado.
+        function undoErrorReviewResult(st, session, result) {
+            if (!result?.sessionId) return;
+            const index = st.sessions.findIndex(item => item.id === result.sessionId);
+            if (index >= 0) {
+                const removed = st.sessions[index];
+                st.sessions.splice(index, 1);
+                adjustManualQuestionTotals(st, -removed.questions, -removed.correct);
+            }
+            if (Array.isArray(session.errorReviewRetries)) {
+                session.errorReviewRetries = session.errorReviewRetries.filter(item => item.id !== result.nextRetryId || item.done);
+            }
+            st.pct = recentTopicPercent(st);
+        }
+
         function toggleErrorNotebookReview(storageKey, sessionId, days, retryId = '') {
             ensure(storageKey);
             const session = userProgress[storageKey].sessions.find(item => normalizeSession(item).id === sessionId);
@@ -2045,6 +2153,7 @@
                 : null;
             const isDone = retry ? retry.done === true : session.errorReviewDone?.[days] === true;
             if (isDone) {
+                undoErrorReviewResult(userProgress[storageKey], session, retry ? retry.result : session.errorReviewResults?.[days]);
                 if (retry) { retry.done = false; retry.result = null; }
                 else {
                     session.errorReviewDone[days] = false;
@@ -2083,10 +2192,11 @@
                             <label class="text-xs font-bold text-gray-600 dark:text-slate-300">Questões feitas
                               <input id="error-result-total" type="number" min="1" value="1" class="mt-1 w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-950 border dark:border-gray-700 text-sm" />
                             </label>
-                            <label class="text-xs font-bold text-gray-600 dark:text-slate-300">Acertos
-                              <input id="error-result-correct" type="number" min="0" value="1" class="mt-1 w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-950 border dark:border-gray-700 text-sm" />
+                            <label class="text-xs font-bold text-gray-600 dark:text-slate-300">Erros
+                              <input id="error-result-errors" type="number" min="0" placeholder="Quantas errei" class="mt-1 w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-950 border dark:border-gray-700 text-sm" />
                             </label>
                           </div>
+                          <p id="error-result-score" class="text-xs font-semibold text-gray-500 dark:text-slate-400" aria-live="polite"></p>
                           <label id="error-next-review-field" class="text-xs font-bold text-gray-600 dark:text-slate-300 block">Próxima revisão
                             <select id="error-result-next-days" class="mt-1 w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-950 border dark:border-gray-700 text-sm">
                               <option value="3" ${defaultNextDays === 3 ? 'selected' : ''}>Daqui a 3 dias</option>
@@ -2101,6 +2211,7 @@
                         </div>`;
 
             footer.innerHTML = '';
+            bindQuestionErrors('error-result-total', 'error-result-errors', 'error-result-score');
             const noRepeatInput = document.getElementById('error-result-no-repeat');
             if (noRepeatInput) {
                 noRepeatInput.addEventListener('change', () => {
@@ -2126,17 +2237,28 @@
             ensure(storageKey);
             const session = userProgress[storageKey].sessions.find(item => normalizeSession(item).id === sessionId);
             if (!session) return;
-            const total = Math.max(0, Number(document.getElementById('error-result-total')?.value) || 0);
-            const correct = Math.max(0, Number(document.getElementById('error-result-correct')?.value) || 0);
-            if (total < 1) { showModal('Erro', 'Informe ao menos uma questão feita.'); return; }
-            if (correct > total) { showModal('Erro', 'Os acertos não podem ser maiores que as questões feitas.'); return; }
+            const score = readQuestionErrors('error-result-total', 'error-result-errors', 1);
+            if (!score) return;
+            const total = score.questions;
+            const correct = score.correct;
             const outcome = correct === total ? 'secure' : 'wrong';
             const noRepeat = document.getElementById('error-result-no-repeat')?.checked === true;
             const nextDays = [3, 10, 25].includes(Number(document.getElementById('error-result-next-days')?.value))
                 ? Number(document.getElementById('error-result-next-days').value)
                 : 3;
             const now = Date.now();
-            const result = { at: now, total, correct, outcome };
+            const st = userProgress[storageKey];
+            const resultSession = normalizeSession({
+                id: `S_${now}_${Math.random().toString(36).slice(2, 8)}`,
+                at: now, type: 'error', questions: total, correct, errors: total - correct
+            });
+            const nextRetryId = `ER_${now}_${Math.random().toString(36).slice(2, 7)}`;
+            const result = { at: now, total, correct, outcome, sessionId: resultSession.id, nextRetryId };
+            // O resultado conta no desempenho do tópico e nos 3 dias mínimos entre testes.
+            adjustManualQuestionTotals(st, total, correct);
+            st.sessions.push(resultSession);
+            const updatedPct = recentTopicPercent(st);
+            if (updatedPct !== null) st.pct = updatedPct;
             if (!session.errorReviewDone || typeof session.errorReviewDone !== 'object') session.errorReviewDone = {};
             if (!session.errorReviewResults || typeof session.errorReviewResults !== 'object') session.errorReviewResults = {};
             if (!Array.isArray(session.errorReviewRetries)) session.errorReviewRetries = [];
@@ -2158,7 +2280,7 @@
                 session.errorReviewRetries.forEach(item => { item.done = true; });
             } else {
                 session.errorReviewRetries.push({
-                    id: `ER_${now}_${Math.random().toString(36).slice(2, 7)}`,
+                    id: nextRetryId,
                     days: nextDays,
                     dueAt: addDays(now, nextDays),
                     done: false,
@@ -2192,14 +2314,16 @@
             return q ? Math.round((a / q) * 100) : null;
         }
 
+        const MIN_MANUAL_QUESTIONS = 20;
         function masteryEvidence(st) {
             const target = Number(learningConfig.masteryTarget) || 80;
             const scored = topicSessions(st).filter(s => sessionPercent(s) !== null && !s.consulted);
             const lastThree = scored.slice(-3);
-            const distinctDays = new Set(lastThree.map(s => new Date(s.at).toISOString().slice(0, 10))).size;
+            const distinctDays = new Set(lastThree.map(s => new Date(s.at).toDateString())).size;
             const pct = recentTopicPercent({ ...st, sessions: lastThree }, 3);
             const manual = st?.questionStatsOverride;
-            const manualProbable = manual && Number(manual.questions) > 0 && pct !== null && pct >= target;
+            // Total digitado à mão só indica FORTE com uma amostra mínima de questões.
+            const manualProbable = manual && Number(manual.questions) >= MIN_MANUAL_QUESTIONS && pct !== null && pct >= target;
             const probable = manualProbable || (lastThree.length >= 3 && distinctDays >= 3 && pct !== null && pct >= target && lastThree.every(s => sessionPercent(s) >= 70));
             return { probable, pct, tests: scored.length, distinctDays };
         }
@@ -2575,42 +2699,43 @@
             return base;
         }
 
-        // Próxima revisão planejada baseada na data da AULA e no nº de revisões já feitas
-        function nextPlannedReviewDate(st) {
-            if (!st) return null;
+        // Data em que a revisão i foi realmente feita (null quando não há registro).
+        function agendaReviewActualDate(st, i) {
+            const session = topicSessions(st).filter(item => item.type === 'review' && item.agendaIndex === i).pop();
+            return session ? session.at : null;
+        }
 
-            const aula = toTs(st.aulaAt);
-            if (!aula) return null;
-
-            const days = getAgendaReviewDays(!!st.dominated).filter(d => d !== null);
+        // Datas da Agenda: cada revisão conta a partir da anterior, e não da aula.
+        // Feita = usa o dia em que foi feita. Pendente e atrasada = as seguintes contam a partir de hoje.
+        function getAgendaPlannedDates(st) {
+            const days = getAgendaReviewDays(!!st?.dominated);
+            const aula = toTs(st?.aulaAt);
+            if (!aula) return days.map(() => null);
             const done = normalizeAgendaDone(st.agendaDone);
-            const original = getAgendaReviewDays(!!st.dominated);
-            for (let i = 0; i < original.length; i++) {
-                if (original[i] !== null && !done[i]) return addDays(aula, original[i]);
-            }
-            return null;
+            const now = Date.now();
+            let base = aula;
+            let previousDay = 0;
+
+            return days.map((day, i) => {
+                const actual = done[i] ? agendaReviewActualDate(st, i) : null;
+                if (day === null) {
+                    if (actual) base = Math.max(base, actual);
+                    return null;
+                }
+                const planned = addDays(base, day - previousDay);
+                previousDay = day;
+                base = done[i] ? (actual || planned) : Math.max(planned, now);
+                return done[i] ? base : planned;
+            });
         }
 
         function getNextPendingAgendaDate(st) {
-            if (!st) return null;
+            const idx = nextAgendaIndex(st);
+            return idx >= 0 ? getAgendaPlannedDates(st)[idx] : null;
+        }
 
-            const aula = toTs(st.aulaAt);
-            if (!aula) return null;
-
-            const isDominated = !!st.dominated;
-            const days = getAgendaReviewDays(isDominated);
-            const planned = days.map(d => d === null ? null : addDays(aula, d));
-
-            const agendaDone = Array.isArray(st.agendaDone)
-                ? st.agendaDone
-                : Array(days.length).fill(false);
-
-            for (let i = 0; i < planned.length; i++) {
-                if (!planned[i]) continue;
-                if (!agendaDone[i]) return planned[i];
-            }
-
-            return null;
+        function nextPlannedReviewDate(st) {
+            return getNextPendingAgendaDate(st);
         }
 
         // normaliza texto
@@ -4011,7 +4136,7 @@
                 edital.forEach((s, sIdx) => { if (isHiddenInAgenda(s) || !subjectHasAgendaTag(s, agendaTagFilter)) return; s.topicos.forEach((t, tIdx) => { const st = userProgress[`ST_${sIdx}_${tIdx}`]; if (st?.aulaAt) rows.push({ s, sIdx, t, tIdx, st, next: getNextPendingAgendaDate(st) }); }); });
                 rows.sort((a, b) => (a.next ?? Number.MAX_SAFE_INTEGER) - (b.next ?? Number.MAX_SAFE_INTEGER));
                 box.innerHTML = `<div class="mb-3"><div class="mobile-section-title">Agenda</div><div class="mobile-muted">Revisões mais próximas aparecem primeiro.</div></div><div class="mobile-scroll-row flex gap-2 mb-3">${renderAgendaTagFilters()}</div><div class="space-y-3">${rows.length ? rows.map(r => {
-                    const k = `ST_${r.sIdx}_${r.tIdx}`, idx = nextAgendaIndex(r.st), days = getAgendaReviewDays(!!r.st.dominated), due = idx >= 0 ? addDays(r.st.aulaAt, days[idx]) : null;
+                    const k = `ST_${r.sIdx}_${r.tIdx}`, idx = nextAgendaIndex(r.st), due = getNextPendingAgendaDate(r.st);
                     const overdue = due && new Date(due).setHours(0, 0, 0, 0) < new Date().setHours(0, 0, 0, 0);
                     return `<article class="mobile-study-card">
                                       <div class="flex items-center gap-2">
@@ -4037,7 +4162,8 @@
                                       </div>
                                       <div class="mobile-topic-title mt-1">${escapeHtml(item.topico)}</div>
                                       <div class="mt-2 text-[10px] font-bold text-gray-500 dark:text-slate-400">${item.reviewCount || 0} ${item.reviewCount === 1 ? 'revisão feita' : 'revisões feitas'}</div>
-                                      <div class="flex items-center justify-between gap-3 mt-3"><div class="text-xs"><span class="mobile-muted block">Revisão</span><b class="${overdue ? 'text-red-500' : dueToday ? 'text-amber-500' : ''}">${fmtTs(item.dueAt)}${overdue ? ' · atrasada' : dueToday ? ' · hoje' : ''}</b></div><input type="checkbox" class="checkbox-custom accent-indigo-600" ${item.done ? 'checked' : ''} onclick="toggleErrorNotebookReview('${item.storageKey}','${escapeHtmlAttr(item.sessionId)}',${item.days},'${escapeHtmlAttr(item.retryId || '')}')" /></div>
+                                      <div class="flex flex-wrap gap-2 mt-2">${notebookLinkHtml(item)}</div>
+                                      <div class="flex items-center justify-between gap-3 mt-3"><div class="text-xs"><span class="mobile-muted block">Inclusão</span><b>${item.includedAt ? new Date(item.includedAt).toLocaleDateString('pt-BR') : '-'}</b></div><div class="text-xs"><span class="mobile-muted block">Revisão</span><b class="${overdue ? 'text-red-500' : dueToday ? 'text-amber-500' : ''}">${fmtTs(item.dueAt)}${overdue ? ' · atrasada' : dueToday ? ' · hoje' : ''}</b></div><input type="checkbox" class="checkbox-custom accent-indigo-600" ${item.done ? 'checked' : ''} onclick="toggleErrorNotebookReview('${item.storageKey}','${escapeHtmlAttr(item.sessionId)}',${item.days},'${escapeHtmlAttr(item.retryId || '')}')" /></div>
                                     </article>`;
                 }).join('') : '<div class="mobile-study-card text-sm text-gray-500">Nenhum item no caderno de erros.</div>'}</div>`;
                 return;
@@ -4053,7 +4179,7 @@
                 if (subjectTopicSortMode === 'pct') topicIndexes = topicIndexes.slice().sort((a, b) => { const pa = recentTopicPercent(userProgress[`ST_${sIdx}_${a}`]); const pb = recentTopicPercent(userProgress[`ST_${sIdx}_${b}`]); return ((pa === null ? 101 : pa) - (pb === null ? 101 : pb)) || (a - b); });
                 box.innerHTML = `
                                   <div class="mobile-study-card mb-3"><label class="mobile-muted font-bold block mb-1">Matéria</label><div class="flex items-center gap-2">${renderSubjectTimerButton(sIdx)}<select class="w-full p-3 rounded-xl bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-700 text-sm font-bold" onchange="switchSubject(this.value)">${options}</select></div><div class="flex gap-2 mt-3"><button type="button" onclick="setSubjectTopicSortMode('pct')" class="mobile-btn flex-1 ${subjectTopicSortMode === 'pct' ? 'bg-indigo-600 text-white' : 'bg-gray-100 dark:bg-gray-800'}">Mais fracos</button><button type="button" onclick="setSubjectTopicSortMode('manual')" class="mobile-btn flex-1 ${subjectTopicSortMode === 'manual' ? 'bg-indigo-600 text-white' : 'bg-gray-100 dark:bg-gray-800'}">Ordem manual</button></div><button type="button" onclick="addTopicsToSubject(${sIdx})" class="mobile-btn w-full mt-2 bg-emerald-600 text-white">+ Adicionar tópico</button></div>
-                                  <div class="space-y-3">${topicIndexes.map(tIdx => { const k = `ST_${sIdx}_${tIdx}`, st = userProgress[k] || {}, tot = topicQuestionTotals(st); return `<article class="mobile-study-card"><div class="mobile-topic-title">${escapeHtml(subject.topicos[tIdx])}</div><div class="mt-2">${mobileStatusHtml(st)}</div><div class="flex items-center justify-between mt-3 text-xs"><span class="mobile-muted">${tot.questions} questões · ${tot.correct} acertos</span><label class="flex items-center gap-2 font-bold">Estudado <input type="checkbox" class="checkbox-custom accent-indigo-600" ${st.q ? 'checked' : ''} onchange="toggleConcluido('${k}')" /></label></div><div class="grid grid-cols-2 gap-2 mt-3"><button type="button" onclick="showSessionModal('${k}','questions')" class="mobile-btn bg-indigo-600 text-white">Registrar questões</button><button type="button" onclick="editTopicQuestionTotals('${k}')" class="mobile-btn bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-slate-200">Editar totais</button></div></article>`; }).join('')}</div>`;
+                                  <div class="space-y-3">${topicIndexes.map(tIdx => { const k = `ST_${sIdx}_${tIdx}`, st = userProgress[k] || {}, tot = topicQuestionTotals(st); return `<article class="mobile-study-card"><div class="mobile-topic-title">${escapeHtml(subject.topicos[tIdx])}</div><div class="mt-2">${mobileStatusHtml(st)}</div><div class="flex items-center justify-between mt-3 text-xs"><span class="mobile-muted">${tot.questions} questões · ${tot.questions - tot.correct} erros</span><label class="flex items-center gap-2 font-bold">Estudado <input type="checkbox" class="checkbox-custom accent-indigo-600" ${st.q ? 'checked' : ''} onchange="toggleConcluido('${k}')" /></label></div><div class="grid grid-cols-2 gap-2 mt-3"><button type="button" onclick="showSessionModal('${k}','questions')" class="mobile-btn bg-indigo-600 text-white">Registrar questões</button><button type="button" onclick="editTopicQuestionTotals('${k}')" class="mobile-btn bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-slate-200">Editar totais</button></div></article>`; }).join('')}</div>`;
                 return;
             }
         }
@@ -4653,6 +4779,8 @@
                     }
 
                     if (isLearningStatusEnabled('fragile') && pct !== null && pct < 70) {
+                        // Respeita o intervalo mínimo de 3 dias: não sugere o que acabou de ser estudado.
+                        if (now - topicLastContact(st) < MIN_TEST_GAP_MS) return;
                         add({
                             kind: 'fragile', sIdx, tIdx, materia: subject.materia, topico: topic,
                             badge: 'PONTO FRÁGIL',
@@ -4852,7 +4980,7 @@
                 return `
                           <div class="subject-card" onclick="openSubject('${escapeHtmlAttr(s.materia)}')">
                             <div>
-                              <div class="flex justify-between items-start mb-2 gap-2">
+                              <div class="flex flex-col mb-2 gap-2">
                       <div class="flex items-start gap-2 min-w-0">
                         ${renderSubjectTimerButton(sIdx)}
                         <h3 class="font-bold text-gray-800 dark:text-slate-100 text-sm leading-tight pr-2 min-w-0">
@@ -4860,8 +4988,8 @@
                         </h3>
                       </div>
 
-                      <div class="flex items-center gap-2">
-                        <span class="text-[10px] px-2 py-1 rounded-lg font-bold bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-200 border border-indigo-100 dark:border-indigo-800" title="Peso usado no Ciclo e no percentual geral">
+                      <div class="flex items-center flex-wrap gap-2">
+                        <span class="whitespace-nowrap text-[10px] px-2 py-1 rounded-lg font-bold bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-200 border border-indigo-100 dark:border-indigo-800" title="Peso usado no Ciclo e no percentual geral">
                           ${subjectExamQuestions(s) ? `${subjectExamQuestions(s)}Q · ${subjectExamPoints(s).toLocaleString('pt-BR')} PTS` : (learningConfig.useSubjectWeights === false ? 'PESOS DESATIVADOS' : `PESO ${effectiveSubjectWeight(s).toLocaleString('pt-BR')}`)}
                         </span>
                         <button
@@ -5388,8 +5516,7 @@
                     const stNow = userProgress[storageKey] || {};
                     const isDominated = !!stNow.dominated;
 
-                    const days = getAgendaReviewDays(isDominated);
-                    const planned = days.map(d => d === null ? null : addDays(aula, d));
+                    const planned = getAgendaPlannedDates(stNow);
                     const visible = getAgendaVisibleIndexes();
 
                     const revs = Array.isArray(userProgress[storageKey].revAt) ? userProgress[storageKey].revAt : [];
@@ -5494,6 +5621,7 @@
                                       <span class="text-[10px] font-bold px-2 py-1 rounded-full bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-200">${item.days} DIAS</span>
                                       <span class="text-[10px] font-bold px-2 py-1 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-slate-300">${item.reviewCount || 0} ${item.reviewCount === 1 ? 'REVISÃO FEITA' : 'REVISÕES FEITAS'}</span>
                                       ${item.corrected ? `<span class="text-[10px] font-bold px-2 py-1 rounded-full bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-300">ERRO CORRIGIDO</span>` : ''}
+                                      ${notebookLinkHtml(item)}
                                       <button type="button" onclick="copyTopicReference(${item.sIdx}, ${item.tIdx}, this)" class="shrink-0 p-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-500 dark:text-slate-300 hover:text-indigo-600" title="Copiar matéria e tópico" aria-label="Copiar matéria e tópico">
                                         <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                                       </button>
@@ -5604,7 +5732,7 @@
 
                                 ${showRevisionCol ? `<td class="p-4 text-center align-middle">
                                   <div class="flex flex-col items-center justify-center gap-1.5">
-                                    <span class="text-xs font-bold text-gray-700 dark:text-slate-200">${state.countR || 0} revisão${(state.countR || 0) === 1 ? '' : 'ões'} feita${(state.countR || 0) === 1 ? '' : 's'}</span>
+                                    <span class="text-xs font-bold text-gray-700 dark:text-slate-200">${state.countR || 0} ${(state.countR || 0) === 1 ? 'revisão' : 'revisões'} feita${(state.countR || 0) === 1 ? '' : 's'}</span>
                                     <span class="text-xs font-mono font-bold ${urgency}">${displayDate}</span>
                                     <div class="flex items-center gap-1.5 mt-1">
                                       <button type="button" onclick="setViewMode('history')" class="rev-badge border bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-200" title="Abrir Agenda para registrar revisões">AGENDA</button>
@@ -5621,8 +5749,8 @@
                             type="button"
                             onclick="editTopicQuestionTotals('${storageKey}')"
                             class="rev-badge border bg-white dark:bg-gray-800 text-gray-700 dark:text-slate-200"
-                            title="Ver e editar o total de questões e acertos"
-                          >${questionTotals.questions}Q · ${questionTotals.correct}A</button>
+                            title="Ver e editar o total de questões e erros"
+                          >${questionTotals.questions}Q · ${questionTotals.questions - questionTotals.correct}E</button>
                         ` : ''}
                         ${viewMode === 'subject' && subjectTopicSortMode === 'manual' ? `
                           <button
@@ -5726,25 +5854,15 @@
 
             showInputModal(
                 "Editar data da aula",
-                "Escolha a nova data da AULA.\nAs datas planejadas das revisões (Agenda/Próximas) serão recalculadas.\nSe já houver revisões registradas, elas serão deslocadas junto.",
+                "Escolha a nova data da AULA.\nAs próximas datas da Agenda serão recalculadas.\nAs revisões já feitas mantêm a data em que foram registradas.",
                 defaultVal,
                 (val) => {
                     const newAula = parseDateInputToTs(val);
                     if (!newAula) return;
 
                     const st = userProgress[storageKey];
-                    const delta = (oldAula ? (newAula - oldAula) : 0);
-
                     st.aulaAt = newAula;
-
-                    // desloca revisões já registradas (revAt) e lastR junto
-                    if (delta && Array.isArray(st.revAt) && st.revAt.length) {
-                        st.revAt = st.revAt.map(t => (typeof t === "number" ? (t + delta) : t));
-                        if (st.lastR) st.lastR = toTs(st.lastR) + delta;
-                    } else {
-                        // se não tem revisões, garante lastR coerente (se você usa lastR)
-                        if (!st.revAt || st.revAt.length === 0) st.lastR = st.lastR || newAula;
-                    }
+                    if (!Array.isArray(st.revAt) || !st.revAt.length) st.lastR = newAula;
 
                     save();
                     renderCurrentView();
@@ -6149,11 +6267,21 @@ Para domínio provável: 3 testes sem consulta, em dias diferentes, com média m
                         agendaDone: parseAgendaDoneRow(r),
                         sessions: parseJsonArray(getChunkedTextCell(r, 'SESSIONS', ['SESSION_HISTORY', 'SESSOES'])).map(normalizeSession),
                         questionStatsOverride: (() => {
-                            const questions = Number(getAnyCell(r, ['TOPIC_QUESTIONS', 'QUESTOES_TOPICO', 'QUESTÕES_TÓPICO']));
-                            const correct = Number(getAnyCell(r, ['TOPIC_CORRECT', 'ACERTOS_TOPICO', 'ACERTOS_TÓPICO']));
-                            return Number.isFinite(questions) && questions >= 0 && Number.isFinite(correct) && correct >= 0
-                                ? { questions: Math.round(questions), correct: Math.min(Math.round(questions), Math.round(correct)) }
-                                : null;
+                            const questions = Math.round(Number(getAnyCell(r, ['TOPIC_QUESTIONS', 'QUESTOES_TOPICO', 'QUESTÕES_TÓPICO'])));
+                            const correct = Math.round(Number(getAnyCell(r, ['TOPIC_CORRECT', 'ACERTOS_TOPICO', 'ACERTOS_TÓPICO'])));
+                            if (!(questions > 0) || !(correct >= 0)) return null;
+                            const manualCell = getAnyCell(r, ['TOPIC_TOTAL_MANUAL']);
+                            if (manualCell !== undefined && manualCell !== '') {
+                                if (!parseBool(manualCell)) return null;
+                            } else {
+                                // Backups antigos não diziam se o total era manual:
+                                // se ele é igual à soma das sessões, é só o histórico.
+                                const fromSessions = topicQuestionTotals({
+                                    sessions: parseJsonArray(getChunkedTextCell(r, 'SESSIONS', ['SESSION_HISTORY', 'SESSOES']))
+                                });
+                                if (fromSessions.questions === questions && fromSessions.correct === correct) return null;
+                            }
+                            return { questions, correct: Math.min(questions, correct) };
                         })()
                     });
                 });
@@ -6352,6 +6480,7 @@ Para domínio provável: 3 testes sem consulta, em dias diferentes, com média m
                             // SESSIONS é adicionada abaixo em partes para respeitar o limite do Excel.
                             TOPIC_QUESTIONS: topicQuestionTotals(st).questions,
                             TOPIC_CORRECT: topicQuestionTotals(st).correct,
+                            TOPIC_TOTAL_MANUAL: st.questionStatsOverride ? 'TRUE' : 'FALSE',
                             STUDY_MODE: learningConfig.mode,
                             EXAM_DATE: learningConfig.examDate || '',
                             ACTIVE_TAG: learningConfig.activeTag || '',
@@ -6444,13 +6573,15 @@ Para domínio provável: 3 testes sem consulta, em dias diferentes, com média m
                                 <label class="text-xs font-bold text-gray-600 dark:text-slate-300">Questões totais
                                   <input id="topic-total-questions" type="number" min="0" value="${totals.questions}" class="mt-1 w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-950 border dark:border-gray-700 text-sm" />
                                 </label>
-                                <label class="text-xs font-bold text-gray-600 dark:text-slate-300">Acertos totais
-                                  <input id="topic-total-correct" type="number" min="0" value="${totals.correct}" class="mt-1 w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-950 border dark:border-gray-700 text-sm" />
+                                <label class="text-xs font-bold text-gray-600 dark:text-slate-300">Erros totais
+                                  <input id="topic-total-errors" type="number" min="0" placeholder="Quantas errei" value="${totals.questions ? totals.questions - totals.correct : ''}" class="mt-1 w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-950 border dark:border-gray-700 text-sm" />
                                 </label>
                               </div>
-                              <p class="text-xs text-gray-500 dark:text-slate-400">A tag será recalculada pelo percentual de acertos. A partir de 80%, o tópico ficará Forte; entre 70% e 79%, Consolidando; abaixo de 70%, Frágil.</p>
+                              <p id="topic-total-score" class="text-xs font-semibold text-gray-500 dark:text-slate-400" aria-live="polite"></p>
+                              <p class="text-xs text-gray-500 dark:text-slate-400">A tag será recalculada pelo percentual de acertos. A partir de ${Number(learningConfig.masteryTarget) || 80}%, com pelo menos ${MIN_MANUAL_QUESTIONS} questões, o tópico ficará Forte; abaixo de 70%, Frágil; nos demais casos, Consolidando. Isso não marca o tópico como Dominado.</p>
                             </div>`;
 
+            bindQuestionErrors('topic-total-questions', 'topic-total-errors', 'topic-total-score');
             footer.innerHTML = '';
             if (totals.manual) {
                 const automatic = document.createElement('button');
@@ -6472,12 +6603,12 @@ Para domínio provável: 3 testes sem consulta, em dias diferentes, com média m
             confirm.type = 'button'; confirm.innerText = 'Salvar';
             confirm.className = 'px-5 py-2 rounded-xl text-sm font-semibold bg-indigo-600 text-white';
             confirm.onclick = () => {
-                const questions = Math.max(0, Math.round(Number(document.getElementById('topic-total-questions')?.value) || 0));
-                const correct = Math.max(0, Math.round(Number(document.getElementById('topic-total-correct')?.value) || 0));
-                if (correct > questions) { showModal('Erro', 'Os acertos não podem ser maiores que o total de questões.'); return; }
+                const score = readQuestionErrors('topic-total-questions', 'topic-total-errors');
+                if (!score) return;
+                const { questions, correct } = score;
                 userProgress[k].questionStatsOverride = { questions, correct };
                 userProgress[k].pct = questions ? Math.round((correct / questions) * 100) : null;
-                userProgress[k].dominated = questions > 0 && userProgress[k].pct >= (Number(learningConfig.masteryTarget) || 80);
+                // DOMINADO continua sendo uma decisão manual: o total de questões não o altera.
                 modal.style.display = 'none';
                 save();
             };

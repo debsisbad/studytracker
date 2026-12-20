@@ -1,6 +1,6 @@
 {
   "name": "study-tracker",
-  "version": "97.0.0",
+  "version": "98.0.0",
   "author": "Debs",
   "description": "Study Tracker",
   "main": "main.js",
@@ -8,6 +8,8 @@
   "scripts": {
     "start": "electron .",
     "sync-version": "node scripts/sync-version.js",
+    "css": "npx --yes tailwindcss@3.4.17 -c tailwind.config.js -i tailwind.input.css -o vendor/tailwind.css --minify",
+    "predist": "npm run css",
     "dist": "electron-builder --win"
   },
   "devDependencies": {
@@ -26,7 +28,8 @@
       "manifest.json",
       "service-worker.js",
       "version.json",
-      "icons/**/*"
+      "icons/**/*",
+      "vendor/**/*"
     ],
     "directories": {
       "buildResources": "build",
