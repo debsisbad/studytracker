@@ -4242,11 +4242,11 @@
                 currentSubject = edital[sIdx].materia; const subject = edital[sIdx];
                 const options = getSubjectOrderAlphabetical().map(idx => `<option value="${escapeHtmlAttr(edital[idx].materia)}" ${idx === sIdx ? 'selected' : ''}>${escapeHtml(edital[idx].materia)}</option>`).join('');
                 let topicIndexes = getTopicOrderForSubject(sIdx);
-                if (subjectTopicSortMode === 'incidence') topicIndexes = topicIndexes.slice().sort((a, b) => { const ia = topicIncidence(userProgress[`ST_${sIdx}_${a}`]); const ib = topicIncidence(userProgress[`ST_${sIdx}_${b}`]); return ((ib === null ? -1 : ib) - (ia === null ? -1 : ia)) || (a - b); });
+                if (subjectTopicSortMode === 'incidence') topicIndexes = topicIndexes.slice().sort((a, b) => { const ia = effectiveIncidence(sIdx, a).value; const ib = effectiveIncidence(sIdx, b).value; return ((ib === null ? -1 : ib) - (ia === null ? -1 : ia)) || (a - b); });
                 if (subjectTopicSortMode === 'pct') topicIndexes = topicIndexes.slice().sort((a, b) => { const pa = recentTopicPercent(userProgress[`ST_${sIdx}_${a}`]); const pb = recentTopicPercent(userProgress[`ST_${sIdx}_${b}`]); return ((pa === null ? 101 : pa) - (pb === null ? 101 : pb)) || (a - b); });
                 box.innerHTML = `
                                   <div class="mobile-study-card mb-3"><label class="mobile-muted font-bold block mb-1">Matéria</label><div class="flex items-center gap-2">${renderSubjectTimerButton(sIdx)}<select class="w-full p-3 rounded-xl bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-700 text-sm font-bold" onchange="switchSubject(this.value)">${options}</select></div><div class="flex gap-2 mt-3"><button type="button" onclick="setSubjectTopicSortMode('pct')" class="mobile-btn flex-1 ${subjectTopicSortMode === 'pct' ? 'bg-indigo-600 text-white' : 'bg-gray-100 dark:bg-gray-800'}">Mais fracos</button><button type="button" onclick="setSubjectTopicSortMode('incidence')" class="mobile-btn flex-1 ${subjectTopicSortMode === 'incidence' ? 'bg-indigo-600 text-white' : 'bg-gray-100 dark:bg-gray-800'}">Mais cobrados</button><button type="button" onclick="setSubjectTopicSortMode('manual')" class="mobile-btn flex-1 ${subjectTopicSortMode === 'manual' ? 'bg-indigo-600 text-white' : 'bg-gray-100 dark:bg-gray-800'}">Ordem manual</button></div><button type="button" onclick="addTopicsToSubject(${sIdx})" class="mobile-btn w-full mt-2 bg-emerald-600 text-white">+ Adicionar tópico</button></div>
-                                  <div class="space-y-3">${topicIndexes.map(tIdx => { const k = `ST_${sIdx}_${tIdx}`, st = userProgress[k] || {}, tot = topicQuestionTotals(st); return `<article class="mobile-study-card"><div class="mobile-topic-title">${escapeHtml(subject.topicos[tIdx])}</div><div class="mt-2">${mobileStatusHtml(st)}</div><div class="flex items-center justify-between mt-3 text-xs"><span class="mobile-muted">${tot.questions} questões · ${tot.questions - tot.correct} erros · <button type="button" onclick="editTopicIncidence('${k}')" class="underline">${topicIncidence(st) === null ? 'cai ?' : 'cai ' + formatIncidence(topicIncidence(st))}</button></span><label class="flex items-center gap-2 font-bold">Estudado <input type="checkbox" class="checkbox-custom accent-indigo-600" ${st.q ? 'checked' : ''} onchange="toggleConcluido('${k}')" /></label></div><div class="grid grid-cols-2 gap-2 mt-3"><button type="button" onclick="showSessionModal('${k}','questions')" class="mobile-btn bg-indigo-600 text-white">Registrar questões</button><button type="button" onclick="editTopicQuestionTotals('${k}')" class="mobile-btn bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-slate-200">Editar totais</button></div></article>`; }).join('')}</div>`;
+                                  <div class="space-y-3">${topicIndexes.map(tIdx => { const k = `ST_${sIdx}_${tIdx}`, st = userProgress[k] || {}, tot = topicQuestionTotals(st); return `<article class="mobile-study-card"><div class="mobile-topic-title">${escapeHtml(subject.topicos[tIdx])}</div><div class="mt-2">${mobileStatusHtml(st)}</div><div class="flex items-center justify-between mt-3 text-xs"><span class="mobile-muted">${tot.questions} questões · ${tot.questions - tot.correct} erros · ${incidenceButtonHtml(sIdx, tIdx, true)}</span><label class="flex items-center gap-2 font-bold">Estudado <input type="checkbox" class="checkbox-custom accent-indigo-600" ${st.q ? 'checked' : ''} onchange="toggleConcluido('${k}')" /></label></div><div class="grid grid-cols-2 gap-2 mt-3"><button type="button" onclick="showSessionModal('${k}','questions')" class="mobile-btn bg-indigo-600 text-white">Registrar questões</button><button type="button" onclick="editTopicQuestionTotals('${k}')" class="mobile-btn bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-slate-200">Editar totais</button></div></article>`; }).join('')}</div>`;
                 return;
             }
         }
@@ -5323,8 +5323,8 @@
                 if (subjectTopicSortMode === 'incidence') {
                     list = manualOrder.map((tIdx) => ({ materia: currentSubject, topico: edital[sIdx].topicos[tIdx], sIdx, tIdx }));
                     list.sort((a, b) => {
-                        const ia = topicIncidence(userProgress[`ST_${a.sIdx}_${a.tIdx}`]);
-                        const ib = topicIncidence(userProgress[`ST_${b.sIdx}_${b.tIdx}`]);
+                        const ia = effectiveIncidence(a.sIdx, a.tIdx).value;
+                        const ib = effectiveIncidence(b.sIdx, b.tIdx).value;
                         return ((ib === null ? -1 : ib) - (ia === null ? -1 : ia)) || (a.tIdx - b.tIdx);
                     });
                 } else if (subjectTopicSortMode === 'manual') {
@@ -5836,27 +5836,7 @@
                             class="rev-badge border bg-white dark:bg-gray-800 text-gray-700 dark:text-slate-200"
                             title="Ver e editar o total de questões e erros"
                           >${questionTotals.questions}Q · ${questionTotals.questions - questionTotals.correct}E</button>
-                          <button
-                            type="button"
-                            onclick="editTopicIncidence('${storageKey}')"
-                            class="rev-badge border ${topicIncidence(state) === null ? 'bg-white dark:bg-gray-800 text-gray-400 dark:text-slate-500' : 'bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-200 border-amber-200 dark:border-amber-700'}"
-                            title="Quanto esse tópico cai nas provas (incidência). Clique para editar."
-                          >${topicIncidence(state) === null ? 'CAI ?' : 'CAI ' + formatIncidence(topicIncidence(state))}</button>
-                        ` : ''}
-                        ${viewMode === 'subject' && subjectTopicSortMode === 'manual' ? `
-                          <button
-                            type="button"
-                            onclick="moveTopicUpInSubject(${item.sIdx}, ${item.tIdx})"
-                            class="rev-badge border bg-white dark:bg-gray-800 text-gray-700 dark:text-slate-200"
-                            title="Subir tópico"
-                          >↑</button>
-
-                          <button
-                            type="button"
-                            onclick="moveTopicDownInSubject(${item.sIdx}, ${item.tIdx})"
-                            class="rev-badge border bg-white dark:bg-gray-800 text-gray-700 dark:text-slate-200"
-                            title="Descer tópico"
-                          >↓</button>
+                          ${incidenceButtonHtml(item.sIdx, item.tIdx)}
                         ` : ''}
 
                                     <button onclick="toggleDominated('${storageKey}')" type="button"
@@ -6768,16 +6748,112 @@ Para domínio provável: 3 testes sem consulta, em dias diferentes, com média m
             return value === null ? '' : `${value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
         }
 
+        // Número do item no edital: "2.3 Desenvolvimento..." → "2.3"; "2. Noções..." → "2".
+        function topicNumber(text) {
+            const m = String(text || '').trim().match(/^(\d+(?:\.\d+)*)\.?(?=\s|$)/);
+            return m ? m[1] : null;
+        }
+
+        function findTopicByNumber(sIdx, number) {
+            return (edital[sIdx]?.topicos || []).findIndex(t => topicNumber(t) === number);
+        }
+
+        // Subtópicos (e sub-subtópicos) de um tópico: "2" → 2.1, 2.2, 2.3.1...
+        function topicDescendants(sIdx, tIdx) {
+            const number = topicNumber(edital[sIdx]?.topicos?.[tIdx]);
+            if (!number) return [];
+            return (edital[sIdx].topicos || [])
+                .map((t, i) => ({ i, n: topicNumber(t) }))
+                .filter(x => x.i !== tIdx && x.n && x.n.startsWith(number + '.'))
+                .map(x => x.i);
+        }
+
+        // Incidência que vale para o tópico: a dele ou, se estiver vazia, a do tópico acima (2.3 → 2).
+        function effectiveIncidence(sIdx, tIdx) {
+            const own = topicIncidence(userProgress[`ST_${sIdx}_${tIdx}`]);
+            if (own !== null) return { value: own, inherited: false, from: null };
+            let number = topicNumber(edital[sIdx]?.topicos?.[tIdx]);
+            while (number && number.includes('.')) {
+                number = number.slice(0, number.lastIndexOf('.'));
+                const parentIdx = findTopicByNumber(sIdx, number);
+                if (parentIdx < 0) continue;
+                const value = topicIncidence(userProgress[`ST_${sIdx}_${parentIdx}`]);
+                if (value !== null) return { value, inherited: true, from: edital[sIdx].topicos[parentIdx] };
+            }
+            return { value: null, inherited: false, from: null };
+        }
+
+        function incidenceButtonHtml(sIdx, tIdx, mobile = false) {
+            const k = `ST_${sIdx}_${tIdx}`;
+            const inc = effectiveIncidence(sIdx, tIdx);
+            const label = inc.value === null ? 'cai ?' : `cai ${formatIncidence(inc.value)}`;
+            const title = inc.inherited
+                ? `Mesmo valor de: ${inc.from}. Clique para dar um valor só para este subtópico.`
+                : 'Quanto esse tópico cai nas provas (incidência). Clique para editar.';
+            if (mobile) return `<button type="button" onclick="editTopicIncidence('${k}')" class="underline ${inc.inherited ? 'opacity-70' : ''}" title="${escapeHtmlAttr(title)}">${label}</button>`;
+            const cls = inc.value === null
+                ? 'bg-white dark:bg-gray-800 text-gray-400 dark:text-slate-500'
+                : inc.inherited
+                    ? 'border-dashed bg-transparent text-amber-600 dark:text-amber-300 border-amber-300 dark:border-amber-700'
+                    : 'bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-200 border-amber-200 dark:border-amber-700';
+            return `<button type="button" onclick="editTopicIncidence('${k}')" class="rev-badge border ${cls}" title="${escapeHtmlAttr(title)}">${label.toUpperCase()}</button>`;
+        }
+
         function editTopicIncidence(k) {
             ensure(k);
+            const [, sPart, tPart] = k.split('_');
+            const sIdx = Number(sPart), tIdx = Number(tPart);
+            const children = topicDescendants(sIdx, tIdx);
+            const childrenWithOwn = children.filter(i => topicIncidence(userProgress[`ST_${sIdx}_${i}`]) !== null).length;
+            const inherited = effectiveIncidence(sIdx, tIdx);
             const current = topicIncidence(userProgress[k]);
-            showInputModal('Incidência do tópico', 'Quanto esse tópico cai nas provas, em %. Ex.: 18,3\nDeixe em branco para remover. Isso não altera o seu % de acerto.', current === null ? '' : String(current).replace('.', ','), (value) => {
-                const raw = String(value || '').trim();
+
+            const modal = document.getElementById('custom-modal');
+            const title = document.getElementById('modal-title');
+            const message = document.getElementById('modal-message');
+            const footer = document.getElementById('modal-footer');
+            title.innerText = 'Incidência do tópico';
+            message.innerHTML = `
+                <div class="space-y-3 text-sm text-gray-600 dark:text-slate-300">
+                  <p class="font-semibold text-gray-800 dark:text-slate-100">${escapeHtml(edital[sIdx].topicos[tIdx])}</p>
+                  <p>Quanto esse tópico cai nas provas, em %. Isso não altera o seu % de acerto.</p>
+                  ${inherited.inherited ? `<p class="text-xs">Hoje usa o mesmo valor de <b>${escapeHtml(inherited.from)}</b> (${formatIncidence(inherited.value)}). Preencha só se este subtópico tiver um valor próprio.</p>` : ''}
+                  <input id="incidence-input" type="text" inputmode="decimal" placeholder="Ex.: 18,3" value="${current === null ? '' : String(current).replace('.', ',')}"
+                    class="w-full px-4 py-3 rounded-xl bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-700 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
+                  ${children.length ? `<label class="flex items-start gap-2 text-xs font-semibold">
+                      <input id="incidence-apply-children" type="checkbox" class="mt-0.5" checked />
+                      <span>Valer para os ${children.length} ${children.length === 1 ? 'subtópico' : 'subtópicos'}${childrenWithOwn ? ` (apaga o valor próprio de ${childrenWithOwn})` : ''}</span>
+                    </label>` : ''}
+                  <p class="text-xs text-gray-500 dark:text-slate-400">Deixe em branco para remover.</p>
+                </div>`;
+            footer.innerHTML = '';
+            const cancel = document.createElement('button');
+            cancel.type = 'button';
+            cancel.innerText = 'Cancelar';
+            cancel.className = 'px-5 py-2 rounded-xl text-sm font-semibold bg-gray-100 text-gray-700';
+            cancel.onclick = () => { modal.style.display = 'none'; };
+            const saveBtn = document.createElement('button');
+            saveBtn.type = 'button';
+            saveBtn.innerText = 'Salvar';
+            saveBtn.className = 'px-5 py-2 rounded-xl text-sm font-semibold bg-indigo-600 text-white';
+            saveBtn.onclick = () => {
+                const input = document.getElementById('incidence-input');
+                const raw = input.value.trim();
                 const parsed = parseIncidence(raw);
-                if (raw && parsed === null) { showModal('Valor inválido', 'Digite só o número da porcentagem, ex.: 18,3'); return; }
+                if (raw && parsed === null) { showFieldError(input, 'Digite só o número da porcentagem, ex.: 18,3'); return; }
                 userProgress[k].incidence = parsed;
+                // Subtópicos ficam vazios e passam a usar o valor deste tópico.
+                if (document.getElementById('incidence-apply-children')?.checked) {
+                    children.forEach(i => { ensure(`ST_${sIdx}_${i}`); userProgress[`ST_${sIdx}_${i}`].incidence = null; });
+                }
+                modal.style.display = 'none';
                 save();
-            });
+            };
+            footer.append(cancel, saveBtn);
+            modal.style.display = 'flex';
+            const input = document.getElementById('incidence-input');
+            input.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveBtn.click(); if (e.key === 'Escape') cancel.click(); });
+            setTimeout(() => input.focus(), 0);
         }
 
         // Planilha de ranking de incidência: colunas "Matéria no app", "Tópico no app" e "% exata" (ou "% para o app").
