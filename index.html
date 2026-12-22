@@ -1756,7 +1756,8 @@
                 .filter(s => s.materia && s.topicos.length);
         }
 
-        function appendSubjectsToEdital(subjects) {
+        function appendSubjectsToEdital(subjects, extraTags = []) {
+            const tagsToAdd = normalizeTagsList(extraTags);
             if (!Array.isArray(subjects) || subjects.length === 0) return { added: 0, merged: 0 };
 
             const maxOrder = edital.reduce((mx, s) => Math.max(mx, Number.isFinite(s.order) ? s.order : 0), 0);
@@ -1779,12 +1780,14 @@
                         weight: 1,
                         examQuestions: 0,
                         order: nextOrder,
-                        tags: [],
+                        tags: tagsToAdd.slice(),
                     });
                     added++;
                     nextOrder = Math.min(100, nextOrder + 1);
                 } else {
                     const s = edital[idx];
+                    // Matéria que já existe: acrescenta as tags sem apagar as atuais.
+                    if (tagsToAdd.length) s.tags = normalizeTagsList([...(s.tags || []), ...tagsToAdd]);
                     const existing = new Set((s.topicos || []).map(x => String(x).toLowerCase()));
                     const toAdd = (sub.topicos || []).filter(x => !existing.has(String(x).toLowerCase()));
                     if (toAdd.length) {
@@ -1854,8 +1857,59 @@
                 return;
             }
 
-            const r = appendSubjectsToEdital(subjects);
-            showModal("Importado", `Matérias novas: ${r.added}\nMatérias mescladas: ${r.merged}`);
+            confirmSubjectsImportWithTags(subjects);
+        }
+
+        // Mostra as matérias encontradas no arquivo e deixa escolher tags antes de importar.
+        function confirmSubjectsImportWithTags(subjects) {
+            const modal = document.getElementById('custom-modal');
+            const title = document.getElementById('modal-title');
+            const message = document.getElementById('modal-message');
+            const footer = document.getElementById('modal-footer');
+            if (!modal || !title || !message || !footer) return;
+
+            title.innerText = 'Importar matérias';
+            message.innerHTML = '';
+            footer.innerHTML = '';
+
+            const summary = document.createElement('div');
+            summary.className = 'text-sm text-gray-600 dark:text-slate-300 space-y-2';
+            const count = document.createElement('p');
+            count.innerText = `${subjects.length} ${subjects.length === 1 ? 'matéria encontrada' : 'matérias encontradas'}:`;
+            const list = document.createElement('ul');
+            list.className = 'max-h-40 overflow-y-auto pl-5 list-disc text-xs';
+            subjects.forEach(subject => {
+                const item = document.createElement('li');
+                item.innerText = `${subject.materia} (${subject.topicos.length} ${subject.topicos.length === 1 ? 'tópico' : 'tópicos'})`;
+                list.appendChild(item);
+            });
+            summary.append(count, list);
+            message.appendChild(summary);
+
+            const picker = buildTagPicker([], 'Tags (opcional): valem para todas as matérias do arquivo. Clique nas já usadas ou digite novas, separadas por vírgula.');
+            picker.element.classList.add('mt-4');
+            message.appendChild(picker.element);
+
+            const cancel = document.createElement('button');
+            cancel.type = 'button';
+            cancel.innerText = 'Cancelar';
+            cancel.className = 'px-5 py-2 rounded-xl text-sm font-semibold bg-gray-100 text-gray-700';
+            cancel.onclick = () => { modal.style.display = 'none'; };
+
+            const confirm = document.createElement('button');
+            confirm.type = 'button';
+            confirm.innerText = 'Importar';
+            confirm.className = 'px-5 py-2 rounded-xl text-sm font-semibold bg-indigo-600 text-white';
+            confirm.onclick = () => {
+                const tags = picker.getTags();
+                modal.style.display = 'none';
+                const result = appendSubjectsToEdital(subjects, tags);
+                const tagLine = tags.length ? `\nTags: ${tags.join(', ')}` : '';
+                showModal("Importado", `Matérias novas: ${result.added}\nMatérias mescladas: ${result.merged}${tagLine}`);
+            };
+            footer.append(cancel, confirm);
+
+            modal.style.display = 'flex';
         }
         function addSubjectsFromPastedText() {
             showTextareaModal(
@@ -1868,11 +1922,17 @@
                         showModal("Nada importado", "Não encontrei matérias/tópicos no texto. Verifique se há cabeçalhos de matéria e linhas numeradas (1, 1.1, 2...).");
                         return;
                     }
-                    const r = appendSubjectsToEdital(subjects);
-                    showModal("Importado", `Matérias novas: ${r.added}\nMatérias mescladas: ${r.merged}`);
+                    const tags = pastedTagPicker.getTags();
+                    const r = appendSubjectsToEdital(subjects, tags);
+                    const tagLine = tags.length ? `\nTags: ${tags.join(', ')}` : '';
+                    showModal("Importado", `Matérias novas: ${r.added}\nMatérias mescladas: ${r.merged}${tagLine}`);
                 },
                 { rows: 12, placeholder: "Cole aqui..." }
             );
+            // Tags aplicadas a todas as matérias coladas (opcional).
+            const pastedTagPicker = buildTagPicker([], 'Tags (opcional): valem para todas as matérias coladas. Clique nas já usadas ou digite novas, separadas por vírgula.');
+            pastedTagPicker.element.classList.add('mt-4');
+            document.getElementById('modal-message')?.appendChild(pastedTagPicker.element);
         }
 
 
@@ -3057,32 +3117,19 @@
             );
         }
 
-        function showTagPickerModal(subjectIdx) {
-            const subject = edital[subjectIdx];
-            if (!subject) return;
-
-            const modal = document.getElementById('custom-modal');
-            const title = document.getElementById('modal-title');
-            const message = document.getElementById('modal-message');
-            const footer = document.getElementById('modal-footer');
-            if (!modal || !title || !message || !footer) return;
-
-            title.innerText = 'Tags da matéria';
-            message.innerHTML = '';
-            footer.innerHTML = '';
-
+        // Campo de tags com as tags já usadas no app como botões (clique seleciona/remove).
+        function buildTagPicker(initialTags, descriptionText) {
             const wrapper = document.createElement('div');
             wrapper.className = 'space-y-4';
 
             const description = document.createElement('p');
             description.className = 'text-sm text-gray-600 dark:text-slate-300';
-            description.innerText = 'Digite tags novas ou clique nas tags já usadas para selecionar e remover.';
+            description.innerText = descriptionText;
             wrapper.appendChild(description);
 
             const input = document.createElement('input');
-            input.id = 'tag-picker-input';
             input.type = 'text';
-            input.value = normalizeTagsList(subject.tags || []).join(', ');
+            input.value = normalizeTagsList(initialTags).join(', ');
             input.placeholder = 'Ex: dataprev, conhecimentos gerais';
             input.className = 'w-full px-4 py-3 rounded-xl bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-700 text-sm outline-none focus:ring-2 focus:ring-indigo-500';
             wrapper.appendChild(input);
@@ -3141,7 +3188,26 @@
 
             input.addEventListener('input', renderExistingTagButtons);
             renderExistingTagButtons();
-            message.appendChild(wrapper);
+            return { element: wrapper, input, getTags: () => normalizeTagsList(input.value) };
+        }
+
+        function showTagPickerModal(subjectIdx) {
+            const subject = edital[subjectIdx];
+            if (!subject) return;
+
+            const modal = document.getElementById('custom-modal');
+            const title = document.getElementById('modal-title');
+            const message = document.getElementById('modal-message');
+            const footer = document.getElementById('modal-footer');
+            if (!modal || !title || !message || !footer) return;
+
+            title.innerText = 'Tags da matéria';
+            message.innerHTML = '';
+            footer.innerHTML = '';
+
+            const picker = buildTagPicker(subject.tags || [], 'Digite tags novas ou clique nas tags já usadas para selecionar e remover.');
+            const input = picker.input;
+            message.appendChild(picker.element);
 
             const cancel = document.createElement('button');
             cancel.type = 'button';
