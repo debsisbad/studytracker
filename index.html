@@ -6768,6 +6768,18 @@ Para domínio provável: 3 testes sem consulta, em dias diferentes, com média m
                 .map(x => x.i);
         }
 
+        // Irmãos: os outros subtópicos do mesmo tópico (2.2 → 2.1, 2.3, 2.4...).
+        function topicSiblings(sIdx, tIdx) {
+            const number = topicNumber(edital[sIdx]?.topicos?.[tIdx]);
+            if (!number || !number.includes('.')) return [];
+            const parent = number.slice(0, number.lastIndexOf('.'));
+            const depth = number.split('.').length;
+            return (edital[sIdx].topicos || [])
+                .map((t, i) => ({ i, n: topicNumber(t) }))
+                .filter(x => x.i !== tIdx && x.n && x.n.startsWith(parent + '.') && x.n.split('.').length === depth)
+                .map(x => x.i);
+        }
+
         // Incidência que vale para o tópico: a dele ou, se estiver vazia, a do tópico acima (2.3 → 2).
         function effectiveIncidence(sIdx, tIdx) {
             const own = topicIncidence(userProgress[`ST_${sIdx}_${tIdx}`]);
@@ -6804,6 +6816,8 @@ Para domínio provável: 3 testes sem consulta, em dias diferentes, com média m
             const [, sPart, tPart] = k.split('_');
             const sIdx = Number(sPart), tIdx = Number(tPart);
             const children = topicDescendants(sIdx, tIdx);
+            const siblings = topicSiblings(sIdx, tIdx);
+            const parentNumber = siblings.length ? topicNumber(edital[sIdx].topicos[tIdx]).replace(/\.\d+$/, '') : '';
             const childrenWithOwn = children.filter(i => topicIncidence(userProgress[`ST_${sIdx}_${i}`]) !== null).length;
             const inherited = effectiveIncidence(sIdx, tIdx);
             const current = topicIncidence(userProgress[k]);
@@ -6820,6 +6834,10 @@ Para domínio provável: 3 testes sem consulta, em dias diferentes, com média m
                   ${inherited.inherited ? `<p class="text-xs">Hoje usa o mesmo valor de <b>${escapeHtml(inherited.from)}</b> (${formatIncidence(inherited.value)}). Preencha só se este subtópico tiver um valor próprio.</p>` : ''}
                   <input id="incidence-input" type="text" inputmode="decimal" placeholder="Ex.: 18,3" value="${current === null ? '' : String(current).replace('.', ',')}"
                     class="w-full px-4 py-3 rounded-xl bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-700 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
+                  ${siblings.length ? `<label class="flex items-start gap-2 text-xs font-semibold">
+                      <input id="incidence-apply-siblings" type="checkbox" class="mt-0.5" checked />
+                      <span>Valer também para os outros ${siblings.length} ${siblings.length === 1 ? 'subtópico' : 'subtópicos'} do tópico ${escapeHtml(parentNumber)}</span>
+                    </label>` : ''}
                   ${children.length ? `<label class="flex items-start gap-2 text-xs font-semibold">
                       <input id="incidence-apply-children" type="checkbox" class="mt-0.5" checked />
                       <span>Valer para os ${children.length} ${children.length === 1 ? 'subtópico' : 'subtópicos'}${childrenWithOwn ? ` (apaga o valor próprio de ${childrenWithOwn})` : ''}</span>
@@ -6842,6 +6860,10 @@ Para domínio provável: 3 testes sem consulta, em dias diferentes, com média m
                 const parsed = parseIncidence(raw);
                 if (raw && parsed === null) { showFieldError(input, 'Digite só o número da porcentagem, ex.: 18,3'); return; }
                 userProgress[k].incidence = parsed;
+                // Os outros subtópicos do mesmo tópico recebem o mesmo valor.
+                if (document.getElementById('incidence-apply-siblings')?.checked) {
+                    siblings.forEach(i => { ensure(`ST_${sIdx}_${i}`); userProgress[`ST_${sIdx}_${i}`].incidence = parsed; });
+                }
                 // Subtópicos ficam vazios e passam a usar o valor deste tópico.
                 if (document.getElementById('incidence-apply-children')?.checked) {
                     children.forEach(i => { ensure(`ST_${sIdx}_${i}`); userProgress[`ST_${sIdx}_${i}`].incidence = null; });
