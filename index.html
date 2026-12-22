@@ -4242,10 +4242,11 @@
                 currentSubject = edital[sIdx].materia; const subject = edital[sIdx];
                 const options = getSubjectOrderAlphabetical().map(idx => `<option value="${escapeHtmlAttr(edital[idx].materia)}" ${idx === sIdx ? 'selected' : ''}>${escapeHtml(edital[idx].materia)}</option>`).join('');
                 let topicIndexes = getTopicOrderForSubject(sIdx);
+                if (subjectTopicSortMode === 'incidence') topicIndexes = topicIndexes.slice().sort((a, b) => { const ia = topicIncidence(userProgress[`ST_${sIdx}_${a}`]); const ib = topicIncidence(userProgress[`ST_${sIdx}_${b}`]); return ((ib === null ? -1 : ib) - (ia === null ? -1 : ia)) || (a - b); });
                 if (subjectTopicSortMode === 'pct') topicIndexes = topicIndexes.slice().sort((a, b) => { const pa = recentTopicPercent(userProgress[`ST_${sIdx}_${a}`]); const pb = recentTopicPercent(userProgress[`ST_${sIdx}_${b}`]); return ((pa === null ? 101 : pa) - (pb === null ? 101 : pb)) || (a - b); });
                 box.innerHTML = `
-                                  <div class="mobile-study-card mb-3"><label class="mobile-muted font-bold block mb-1">Matéria</label><div class="flex items-center gap-2">${renderSubjectTimerButton(sIdx)}<select class="w-full p-3 rounded-xl bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-700 text-sm font-bold" onchange="switchSubject(this.value)">${options}</select></div><div class="flex gap-2 mt-3"><button type="button" onclick="setSubjectTopicSortMode('pct')" class="mobile-btn flex-1 ${subjectTopicSortMode === 'pct' ? 'bg-indigo-600 text-white' : 'bg-gray-100 dark:bg-gray-800'}">Mais fracos</button><button type="button" onclick="setSubjectTopicSortMode('manual')" class="mobile-btn flex-1 ${subjectTopicSortMode === 'manual' ? 'bg-indigo-600 text-white' : 'bg-gray-100 dark:bg-gray-800'}">Ordem manual</button></div><button type="button" onclick="addTopicsToSubject(${sIdx})" class="mobile-btn w-full mt-2 bg-emerald-600 text-white">+ Adicionar tópico</button></div>
-                                  <div class="space-y-3">${topicIndexes.map(tIdx => { const k = `ST_${sIdx}_${tIdx}`, st = userProgress[k] || {}, tot = topicQuestionTotals(st); return `<article class="mobile-study-card"><div class="mobile-topic-title">${escapeHtml(subject.topicos[tIdx])}</div><div class="mt-2">${mobileStatusHtml(st)}</div><div class="flex items-center justify-between mt-3 text-xs"><span class="mobile-muted">${tot.questions} questões · ${tot.questions - tot.correct} erros</span><label class="flex items-center gap-2 font-bold">Estudado <input type="checkbox" class="checkbox-custom accent-indigo-600" ${st.q ? 'checked' : ''} onchange="toggleConcluido('${k}')" /></label></div><div class="grid grid-cols-2 gap-2 mt-3"><button type="button" onclick="showSessionModal('${k}','questions')" class="mobile-btn bg-indigo-600 text-white">Registrar questões</button><button type="button" onclick="editTopicQuestionTotals('${k}')" class="mobile-btn bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-slate-200">Editar totais</button></div></article>`; }).join('')}</div>`;
+                                  <div class="mobile-study-card mb-3"><label class="mobile-muted font-bold block mb-1">Matéria</label><div class="flex items-center gap-2">${renderSubjectTimerButton(sIdx)}<select class="w-full p-3 rounded-xl bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-700 text-sm font-bold" onchange="switchSubject(this.value)">${options}</select></div><div class="flex gap-2 mt-3"><button type="button" onclick="setSubjectTopicSortMode('pct')" class="mobile-btn flex-1 ${subjectTopicSortMode === 'pct' ? 'bg-indigo-600 text-white' : 'bg-gray-100 dark:bg-gray-800'}">Mais fracos</button><button type="button" onclick="setSubjectTopicSortMode('incidence')" class="mobile-btn flex-1 ${subjectTopicSortMode === 'incidence' ? 'bg-indigo-600 text-white' : 'bg-gray-100 dark:bg-gray-800'}">Mais cobrados</button><button type="button" onclick="setSubjectTopicSortMode('manual')" class="mobile-btn flex-1 ${subjectTopicSortMode === 'manual' ? 'bg-indigo-600 text-white' : 'bg-gray-100 dark:bg-gray-800'}">Ordem manual</button></div><button type="button" onclick="addTopicsToSubject(${sIdx})" class="mobile-btn w-full mt-2 bg-emerald-600 text-white">+ Adicionar tópico</button></div>
+                                  <div class="space-y-3">${topicIndexes.map(tIdx => { const k = `ST_${sIdx}_${tIdx}`, st = userProgress[k] || {}, tot = topicQuestionTotals(st); return `<article class="mobile-study-card"><div class="mobile-topic-title">${escapeHtml(subject.topicos[tIdx])}</div><div class="mt-2">${mobileStatusHtml(st)}</div><div class="flex items-center justify-between mt-3 text-xs"><span class="mobile-muted">${tot.questions} questões · ${tot.questions - tot.correct} erros · <button type="button" onclick="editTopicIncidence('${k}')" class="underline">${topicIncidence(st) === null ? 'cai ?' : 'cai ' + formatIncidence(topicIncidence(st))}</button></span><label class="flex items-center gap-2 font-bold">Estudado <input type="checkbox" class="checkbox-custom accent-indigo-600" ${st.q ? 'checked' : ''} onchange="toggleConcluido('${k}')" /></label></div><div class="grid grid-cols-2 gap-2 mt-3"><button type="button" onclick="showSessionModal('${k}','questions')" class="mobile-btn bg-indigo-600 text-white">Registrar questões</button><button type="button" onclick="editTopicQuestionTotals('${k}')" class="mobile-btn bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-slate-200">Editar totais</button></div></article>`; }).join('')}</div>`;
                 return;
             }
         }
@@ -5284,6 +5285,17 @@
 
                           <button
                             type="button"
+                            onclick="setSubjectTopicSortMode('incidence')"
+                            class="text-[10px] px-3 py-1.5 rounded-lg font-bold ${subjectTopicSortMode === 'incidence'
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-slate-200 border border-gray-200 dark:border-gray-700'
+                    }"
+                          >
+                            Mais cobrados primeiro
+                          </button>
+
+                          <button
+                            type="button"
                             onclick="setSubjectTopicSortMode('manual')"
                             class="text-[10px] px-3 py-1.5 rounded-lg font-bold ${subjectTopicSortMode === 'manual'
                         ? 'bg-indigo-600 text-white'
@@ -5308,7 +5320,14 @@
 
                 const manualOrder = getTopicOrderForSubject(sIdx);
 
-                if (subjectTopicSortMode === 'manual') {
+                if (subjectTopicSortMode === 'incidence') {
+                    list = manualOrder.map((tIdx) => ({ materia: currentSubject, topico: edital[sIdx].topicos[tIdx], sIdx, tIdx }));
+                    list.sort((a, b) => {
+                        const ia = topicIncidence(userProgress[`ST_${a.sIdx}_${a.tIdx}`]);
+                        const ib = topicIncidence(userProgress[`ST_${b.sIdx}_${b.tIdx}`]);
+                        return ((ib === null ? -1 : ib) - (ia === null ? -1 : ia)) || (a.tIdx - b.tIdx);
+                    });
+                } else if (subjectTopicSortMode === 'manual') {
                     list = manualOrder.map((tIdx) => ({
                         materia: currentSubject,
                         topico: edital[sIdx].topicos[tIdx],
@@ -5817,6 +5836,12 @@
                             class="rev-badge border bg-white dark:bg-gray-800 text-gray-700 dark:text-slate-200"
                             title="Ver e editar o total de questões e erros"
                           >${questionTotals.questions}Q · ${questionTotals.questions - questionTotals.correct}E</button>
+                          <button
+                            type="button"
+                            onclick="editTopicIncidence('${storageKey}')"
+                            class="rev-badge border ${topicIncidence(state) === null ? 'bg-white dark:bg-gray-800 text-gray-400 dark:text-slate-500' : 'bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-200 border-amber-200 dark:border-amber-700'}"
+                            title="Quanto esse tópico cai nas provas (incidência). Clique para editar."
+                          >${topicIncidence(state) === null ? 'CAI ?' : 'CAI ' + formatIncidence(topicIncidence(state))}</button>
                         ` : ''}
                         ${viewMode === 'subject' && subjectTopicSortMode === 'manual' ? `
                           <button
@@ -5863,6 +5888,7 @@
                 if (userProgress[k].aulaAt === undefined) userProgress[k].aulaAt = null;
                 if (!Array.isArray(userProgress[k].revAt)) userProgress[k].revAt = [];
                 if (userProgress[k].pct === undefined) userProgress[k].pct = null;
+                if (userProgress[k].incidence === undefined) userProgress[k].incidence = null;
                 if (!Array.isArray(userProgress[k].sessions)) userProgress[k].sessions = [];
                 if (!userProgress[k].questionStatsOverride || typeof userProgress[k].questionStatsOverride !== 'object') userProgress[k].questionStatsOverride = null;
                 // garante booleans (evita "FALSE"/"TRUE" virarem truthy)
@@ -6118,7 +6144,7 @@ Para domínio provável: 3 testes sem consulta, em dias diferentes, com média m
         let subjectTopicSortMode = localStorage.getItem('study_subject_topic_sort_mode') || 'pct';
 
         function setSubjectTopicSortMode(mode) {
-            subjectTopicSortMode = mode === 'manual' ? 'manual' : 'pct';
+            subjectTopicSortMode = ['manual', 'incidence'].includes(mode) ? mode : 'pct';
             localStorage.setItem('study_subject_topic_sort_mode', subjectTopicSortMode);
             if (isMobileViewport()) renderMobileView(); else renderTopics();
         }
@@ -6330,6 +6356,7 @@ Para domínio provável: 3 testes sem consulta, em dias diferentes, com média m
                         aulaAt: parseDateAny(getAnyCell(r, ["AULA_AT", "aula_at", "AULA", "DATA_AULA"])),
                         revAt: parseRevAt(getChunkedTextCell(r, "REV_AT", ["rev_at", "REVISOES", "REVISÕES"])),
                         pct: parsePct(getAnyCell(r, ["PCT", "PORCENTAGEM", "PERCENTUAL", "%", "PROGRESSO"])),
+                        incidence: parseIncidence(getAnyCell(r, ["INCIDENCIA", "INCIDÊNCIA"])),
                         agendaDone: parseAgendaDoneRow(r),
                         sessions: parseJsonArray(getChunkedTextCell(r, 'SESSIONS', ['SESSION_HISTORY', 'SESSOES'])).map(normalizeSession),
                         questionStatsOverride: (() => {
@@ -6428,6 +6455,7 @@ Para domínio provável: 3 testes sem consulta, em dias diferentes, com média m
                         aulaAt: base.aulaAt || null,
                         revAt: Array.isArray(base.revAt) ? base.revAt : [],
                         pct: (base.pct === null || base.pct === undefined) ? null : base.pct,
+                        incidence: topicIncidence(fromFile) ?? topicIncidence(fromOld),
                         agendaDone,
                         sessions: Array.isArray(base.sessions) ? base.sessions.map(normalizeSession) : [],
                         questionStatsOverride: base.questionStatsOverride && typeof base.questionStatsOverride === 'object'
@@ -6475,7 +6503,7 @@ Para domínio provável: 3 testes sem consulta, em dias diferentes, com média m
                     showModal("Erro", (res && res.error) ? res.error : "Não consegui abrir o arquivo.");
                     return;
                 }
-                applyRowsToEdital(res.rows || []);
+                if (isIncidenceSheet(res.rows)) applyIncidenceRows(res.rows); else applyRowsToEdital(res.rows || []);
                 return;
             }
 
@@ -6491,7 +6519,7 @@ Para domínio provável: 3 testes sem consulta, em dias diferentes, com média m
                     const wb = XLSX.read(buffer, { type: 'array' });
                     const firstSheet = wb.Sheets[wb.SheetNames[0]];
                     const rows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
-                    applyRowsToEdital(rows);
+                    if (isIncidenceSheet(rows)) applyIncidenceRows(rows); else applyRowsToEdital(rows);
                 } catch (err) {
                     console.error(err);
                     showModal('Erro', 'Não consegui importar esse XLSX no navegador.');
@@ -6547,6 +6575,7 @@ Para domínio provável: 3 testes sem consulta, em dias diferentes, com média m
                             TOPIC_QUESTIONS: topicQuestionTotals(st).questions,
                             TOPIC_CORRECT: topicQuestionTotals(st).correct,
                             TOPIC_TOTAL_MANUAL: st.questionStatsOverride ? 'TRUE' : 'FALSE',
+                            INCIDENCIA: topicIncidence(st) === null ? '' : topicIncidence(st),
                             STUDY_MODE: learningConfig.mode,
                             EXAM_DATE: learningConfig.examDate || '',
                             ACTIVE_TAG: learningConfig.activeTag || '',
@@ -6719,6 +6748,85 @@ Para domínio provável: 3 testes sem consulta, em dias diferentes, com média m
             }
 
             return foundNumberedColumn ? normalizeAgendaDone(values) : undefined;
+        }
+
+        // Incidência: % das questões do assunto que caem em prova (não é o seu acerto).
+        function parseIncidence(v) {
+            if (v === null || v === undefined || v === '') return null;
+            let num = typeof v === 'number' ? v : Number(String(v).replace('%', '').replace(',', '.').trim());
+            if (!Number.isFinite(num) || num < 0) return null;
+            if (num > 0 && num < 1 && typeof v === 'number') num *= 100; // célula 0,183 = 18,3%
+            return Math.round(Math.min(100, num) * 10) / 10;
+        }
+
+        function topicIncidence(st) {
+            const value = Number(st?.incidence);
+            return st && st.incidence !== null && st.incidence !== undefined && st.incidence !== '' && Number.isFinite(value) ? value : null;
+        }
+
+        function formatIncidence(value) {
+            return value === null ? '' : `${value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
+        }
+
+        function editTopicIncidence(k) {
+            ensure(k);
+            const current = topicIncidence(userProgress[k]);
+            showInputModal('Incidência do tópico', 'Quanto esse tópico cai nas provas, em %. Ex.: 18,3\nDeixe em branco para remover. Isso não altera o seu % de acerto.', current === null ? '' : String(current).replace('.', ','), (value) => {
+                const raw = String(value || '').trim();
+                const parsed = parseIncidence(raw);
+                if (raw && parsed === null) { showModal('Valor inválido', 'Digite só o número da porcentagem, ex.: 18,3'); return; }
+                userProgress[k].incidence = parsed;
+                save();
+            });
+        }
+
+        // Planilha de ranking de incidência: colunas "Matéria no app", "Tópico no app" e "% exata" (ou "% para o app").
+        function isIncidenceSheet(rows) {
+            const first = rows?.[0] || {};
+            const keys = Object.keys(first).map(normKey);
+            return keys.includes('topico no app') && keys.some(k => k === '% exata' || k === '% para o app' || k === 'incidencia');
+        }
+
+        function applyIncidenceRows(rows) {
+            const cell = (row, name) => {
+                const key = Object.keys(row).find(k => normKey(k) === name);
+                return key === undefined ? '' : row[key];
+            };
+            const cleanTopic = (t) => normKey(t).replace(/[.;:\s]+$/, '');
+            let updated = 0, cleaned = 0;
+            const missing = [];
+
+            rows.forEach(row => {
+                const materia = String(cell(row, 'materia no app') || '').trim();
+                const topico = String(cell(row, 'topico no app') || '').trim();
+                if (!materia || !topico) return;
+                const exact = cell(row, '% exata');
+                const incidence = parseIncidence(exact !== '' ? exact : cell(row, '% para o app'));
+                if (incidence === null) return;
+
+                const sIdx = edital.findIndex(sub => normKey(sub.materia) === normKey(materia));
+                const tIdx = sIdx < 0 ? -1 : (edital[sIdx].topicos || []).findIndex(t => cleanTopic(t) === cleanTopic(topico));
+                if (tIdx < 0) { missing.push(`${materia} · ${topico}`); return; }
+
+                const k = `ST_${sIdx}_${tIdx}`;
+                ensure(k);
+                const st = userProgress[k];
+                st.incidence = incidence;
+                updated++;
+
+                // Linhas "Preenchido": a incidência tinha sido colocada no PCT (que é o % de acerto).
+                // Só limpa quando o PCT é exatamente esse número e o tópico não tem questões registradas.
+                const filled = normKey(cell(row, 'o que fiz')).startsWith('preenchido');
+                const appPct = parsePct(cell(row, '% para o app'));
+                const hasScores = !!st.questionStatsOverride || topicSessions(st).some(x => sessionPercent(x) !== null);
+                if (filled && appPct !== null && st.pct === appPct && !hasScores) { st.pct = null; cleaned++; }
+            });
+
+            save();
+            const missingText = missing.length
+                ? `\n\nNão encontrei ${missing.length} ${missing.length === 1 ? 'tópico' : 'tópicos'} no app:\n${missing.slice(0, 8).join('\n')}${missing.length > 8 ? '\n…' : ''}`
+                : '';
+            showModal('Incidência importada', `Tópicos com incidência: ${updated}\nAcertos falsos removidos do PCT: ${cleaned}${missingText}`);
         }
 
         function parsePct(v) {
