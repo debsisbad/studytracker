@@ -1027,8 +1027,8 @@
                     </div>
 
                     <div>
-                        <label class="block text-xs font-bold text-gray-600 dark:text-slate-300 mb-1">Tag do concurso ativo</label>
-                        <input id="settings-active-tag" type="text" class="w-full px-4 py-3 rounded-xl bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-700 text-sm outline-none focus:ring-2 focus:ring-indigo-500" placeholder="Ex: DATAPREV" />
+                        <label class="block text-xs font-bold text-gray-600 dark:text-slate-300 mb-1">Tags dos concursos ativos</label>
+                        <div id="settings-active-tag-picker"></div>
                     </div>
 
                     <div>
@@ -1042,6 +1042,14 @@
                             <span class="block text-[10px] text-gray-500 dark:text-slate-400 mt-1">Desative para tratar todas as matérias com peso 1, sem apagar os pesos cadastrados.</span>
                         </span>
                         <input id="settings-use-subject-weights" type="checkbox" class="checkbox-custom accent-indigo-600 shrink-0" />
+                    </label>
+
+                    <label class="flex items-center justify-between gap-4 p-4 rounded-xl bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-700">
+                        <span>
+                            <span class="block text-xs font-bold text-gray-700 dark:text-slate-200">Ciclo: mais cobrados primeiro</span>
+                            <span class="block text-[10px] text-gray-500 dark:text-slate-400 mt-1">Dentro de cada matéria, o ciclo mostra primeiro os tópicos com maior incidência. Os sem incidência ficam no fim.</span>
+                        </span>
+                        <input id="settings-cycle-by-incidence" type="checkbox" class="checkbox-custom accent-indigo-600 shrink-0" />
                     </label>
 
                     <div class="md:col-span-2 p-4 rounded-xl bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-700">
@@ -1205,6 +1213,23 @@
         try { hideDoneTopicsInCycle = JSON.parse(localStorage.getItem('study_cycle_hide_done_topics_v1')) || false; }
         catch { hideDoneTopicsInCycle = false; }
 
+        // Ciclo: dentro de cada matéria, tópicos que mais caem primeiro (liga/desliga).
+        function toggleCycleByIncidence() {
+            learningConfig.cycleByIncidence = !learningConfig.cycleByIncidence;
+            saveLearningConfig();
+            const box = document.getElementById('settings-cycle-by-incidence');
+            if (box) box.checked = learningConfig.cycleByIncidence;
+            if (isMobileViewport()) renderMobileView(); else renderTopics();
+        }
+
+        // Com a opção ligada: maior incidência primeiro; tópicos sem incidência vão para o fim.
+        function compareCycleIncidence(sIdx, a, b) {
+            if (!learningConfig.cycleByIncidence) return 0;
+            const ia = effectiveIncidence(sIdx, a).value;
+            const ib = effectiveIncidence(sIdx, b).value;
+            return (ib === null ? -1 : ib) - (ia === null ? -1 : ia);
+        }
+
         function toggleHideDoneTopicsInCycle() {
             hideDoneTopicsInCycle = !hideDoneTopicsInCycle;
             localStorage.setItem('study_cycle_hide_done_topics_v1', JSON.stringify(hideDoneTopicsInCycle));
@@ -1225,7 +1250,6 @@
             const questions = Math.max(0, Math.round(Number(totalInput.value) || 0));
             const errors = Math.max(0, Math.round(Number(errorsInput.value) || 0));
             if (questions < minimum) { showFieldError(totalInput, 'Informe ao menos uma questão feita.'); return null; }
-            if (questions > 0 && errorsInput.value === '') { showFieldError(errorsInput, 'Informe quantas errou. Se acertou todas, digite 0.'); return null; }
             if (errors > questions) { showFieldError(errorsInput, 'Os erros não podem ser maiores que o total de questões.'); return null; }
             return { questions, errors, correct: questions - errors };
         }
@@ -1240,7 +1264,7 @@
                 const total = Number(totalInput.value) || 0;
                 const errors = Number(errorsInput.value) || 0;
                 const right = total - errors;
-                preview.innerText = total > 0 && errorsInput.value !== '' && errors >= 0 && right >= 0
+                preview.innerText = total > 0 && errors >= 0 && right >= 0
                     ? `${right} ${right === 1 ? 'acerto' : 'acertos'} · ${Math.round((right / total) * 100)}%`
                     : '';
             };
@@ -1326,7 +1350,7 @@
                               <input id="session-questions" type="number" min="0" value="0" class="mt-1 w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-950 border dark:border-gray-700 text-sm" />
                             </label>
                             <label class="text-xs font-bold text-gray-600 dark:text-slate-300">Erros
-                              <input id="session-errors" type="number" min="0" placeholder="Quantas errei" class="mt-1 w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-950 border dark:border-gray-700 text-sm" />
+                              <input id="session-errors" type="number" min="0" placeholder="0" class="mt-1 w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-950 border dark:border-gray-700 text-sm" />
                             </label>
                           </div>
                           <p id="session-score" class="text-xs font-semibold text-gray-500 dark:text-slate-400" aria-live="polite"></p>
@@ -1470,10 +1494,15 @@
             }
         }
 
+        // Concursos ativos: uma ou mais tags (guardadas separadas por vírgula).
+        function activeTagList() {
+            return normalizeTagsList(learningConfig.activeTag || '');
+        }
+
         function activeSubjectAllowed(subject) {
-            const wanted = normKey(learningConfig.activeTag);
-            if (!wanted) return true;
-            return normalizeTagsList(subject?.tags || []).some(t => normKey(t) === wanted);
+            const wanted = activeTagList().map(normKey);
+            if (!wanted.length) return true;
+            return normalizeTagsList(subject?.tags || []).some(t => wanted.includes(normKey(t)));
         }
 
         // Último contato com o tópico: aula, revisão, questões, teste ou caderno de erros.
@@ -1950,6 +1979,7 @@
             activeTag: 'DATAPREV',
             masteryTarget: 80,
             useSubjectWeights: true,
+            cycleByIncidence: false,
             statusFragileEnabled: true,
             statusBuildingEnabled: true,
             statusStrongEnabled: true,
@@ -2253,7 +2283,7 @@
                               <input id="error-result-total" type="number" min="1" value="1" class="mt-1 w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-950 border dark:border-gray-700 text-sm" />
                             </label>
                             <label class="text-xs font-bold text-gray-600 dark:text-slate-300">Erros
-                              <input id="error-result-errors" type="number" min="0" placeholder="Quantas errei" class="mt-1 w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-950 border dark:border-gray-700 text-sm" />
+                              <input id="error-result-errors" type="number" min="0" placeholder="0" class="mt-1 w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-950 border dark:border-gray-700 text-sm" />
                             </label>
                           </div>
                           <p id="error-result-score" class="text-xs font-semibold text-gray-500 dark:text-slate-400" aria-live="polite"></p>
@@ -3554,6 +3584,12 @@
 
         let viewMode = localStorage.getItem('study_view_mode') || 'dashboard';
         let agendaReviewPage = 0; // 0 = 1ª a 5ª | 1 = 5ª a 9ª
+        // Nomes das matérias sempre em maiúsculas.
+        function subjectNameUpper(name) {
+            return String(name || '').toLocaleUpperCase('pt-BR');
+        }
+        edital.forEach(subject => { if (subject && typeof subject.materia === 'string') subject.materia = subjectNameUpper(subject.materia); });
+
         let currentSubject = edital.length > 0 ? edital[0].materia : "";
         let chartInstance = null;
 
@@ -3628,9 +3664,16 @@
             const statusSeen = document.getElementById('settings-status-seen');
             if (mode) mode.value = learningConfig.mode;
             if (exam) exam.value = learningConfig.examDate || '';
-            if (tag) tag.value = learningConfig.activeTag || '';
+            const tagHost = document.getElementById('settings-active-tag-picker');
+            if (tagHost) {
+                const picker = buildTagPicker(activeTagList(), 'Clique nas tags dos concursos que está estudando. Pode escolher mais de uma. Deixe vazio para usar todas as matérias.');
+                picker.input.id = 'settings-active-tag';
+                tagHost.replaceChildren(picker.element);
+            }
             if (mastery) mastery.value = learningConfig.masteryTarget || 80;
             if (useWeights) useWeights.checked = learningConfig.useSubjectWeights !== false;
+            const cycleIncidence = document.getElementById('settings-cycle-by-incidence');
+            if (cycleIncidence) cycleIncidence.checked = !!learningConfig.cycleByIncidence;
             if (statusFragile) statusFragile.checked = learningConfig.statusFragileEnabled !== false;
             if (statusBuilding) statusBuilding.checked = learningConfig.statusBuildingEnabled !== false;
             if (statusStrong) statusStrong.checked = learningConfig.statusStrongEnabled !== false;
@@ -3955,9 +3998,10 @@
             const statusSeen = document.getElementById('settings-status-seen');
             learningConfig.mode = mode?.value === 'long' ? 'long' : 'final';
             learningConfig.examDate = exam?.value || '';
-            learningConfig.activeTag = String(tag?.value || '').trim();
+            learningConfig.activeTag = normalizeTagsList(tag?.value || '').join(', ');
             learningConfig.masteryTarget = Math.max(60, Math.min(100, Number(mastery?.value) || 80));
             learningConfig.useSubjectWeights = useWeights?.checked !== false;
+            learningConfig.cycleByIncidence = !!document.getElementById('settings-cycle-by-incidence')?.checked;
             learningConfig.statusFragileEnabled = statusFragile?.checked !== false;
             learningConfig.statusBuildingEnabled = statusBuilding?.checked !== false;
             learningConfig.statusStrongEnabled = statusStrong?.checked !== false;
@@ -4115,6 +4159,8 @@
                 if (orderedTopics[sIdx]) return;
                 let order = getTopicQueueForSubject(sIdx).slice();
                 order.sort((a, b) => {
+                    const byIncidence = compareCycleIncidence(sIdx, a, b);
+                    if (byIncidence) return byIncidence;
                     if (learningConfig.mode !== 'final' || !isLearningStatusEnabled('fragile')) return 0;
                     const pa = recentTopicPercent(userProgress[`ST_${sIdx}_${a}`]);
                     const pb = recentTopicPercent(userProgress[`ST_${sIdx}_${b}`]);
@@ -4176,6 +4222,10 @@
                                   <label class="mobile-study-card flex items-center justify-between gap-3 mb-3 text-xs font-bold text-gray-700 dark:text-slate-200">
                                     <span>${hideDoneTopicsInCycle ? 'Tópicos concluídos ocultos' : 'Mostrar tópicos concluídos'}</span>
                                     <input type="checkbox" class="checkbox-custom accent-indigo-600" ${hideDoneTopicsInCycle ? 'checked' : ''} onchange="toggleHideDoneTopicsInCycle()" />
+                                  </label>
+                                  <label class="mobile-study-card flex items-center justify-between gap-3 mb-3 text-xs font-bold text-gray-700 dark:text-slate-200">
+                                    <span>Mais cobrados primeiro</span>
+                                    <input type="checkbox" class="checkbox-custom accent-indigo-600" ${learningConfig.cycleByIncidence ? 'checked' : ''} onchange="toggleCycleByIncidence()" />
                                   </label>
                                   <div class="space-y-3">${items.length ? items.map((item, index) => {
                     const k = `ST_${item.sIdx}_${item.tIdx}`, st = userProgress[k] || {};
@@ -4709,7 +4759,21 @@
         // -----------------------------
         // Save
         // -----------------------------
+        function uppercaseSubjectNames() {
+            edital.forEach((subject, sIdx) => {
+                const oldName = subject?.materia;
+                if (typeof oldName !== 'string') return;
+                const newName = subjectNameUpper(oldName);
+                if (newName === oldName) return;
+                subject.materia = newName;
+                renameStudyTimerSubjectReferences(sIdx, oldName, newName);
+                if (currentSubject === oldName) currentSubject = newName;
+            });
+            if (currentSubject) currentSubject = subjectNameUpper(currentSubject);
+        }
+
         function save() {
+            uppercaseSubjectNames();
             localStorage.setItem('study_tracker_v3', JSON.stringify(userProgress));
             localStorage.setItem('study_edital_names_v2', JSON.stringify(edital));
             recordStudyChangeHistory();
@@ -4952,10 +5016,85 @@
                               </div>`;
         }
 
+        // Painel com abas: "O que fazer agora?" e "Em atraso".
+        let nextActionTab = 'next';
+        function setNextActionTab(tab) {
+            nextActionTab = tab === 'late' ? 'late' : 'next';
+            renderCurrentView();
+            renderDesktopNextActionPanel();
+        }
+
+        function getLateSummary() {
+            const startToday = new Date().setHours(0, 0, 0, 0);
+            const endToday = new Date().setHours(23, 59, 59, 999);
+            const agendaSubjects = new Set();
+            let agendaTopics = 0;
+            edital.forEach((subject, sIdx) => {
+                if (isHiddenInAgenda(subject) || !activeSubjectAllowed(subject)) return;
+                subject.topicos.forEach((_, tIdx) => {
+                    const due = getNextPendingAgendaDate(userProgress[`ST_${sIdx}_${tIdx}`]);
+                    if (due && new Date(due).setHours(0, 0, 0, 0) < startToday) { agendaTopics++; agendaSubjects.add(sIdx); }
+                });
+            });
+            const errors = getErrorNotebookItems().filter(item => !item.done && item.dueAt <= endToday);
+            const errorsLate = errors.filter(item => new Date(item.dueAt).setHours(0, 0, 0, 0) < startToday).length;
+
+            const tags = activeTagList();
+            const contests = (tags.length ? tags : ['']).map(tag => {
+                let total = 0, notStarted = 0;
+                const subjects = new Set();
+                edital.forEach((subject, sIdx) => {
+                    if (isHiddenEverywhere(subject)) return;
+                    if (tag && !normalizeTagsList(subject.tags || []).some(t => normKey(t) === normKey(tag))) return;
+                    subject.topicos.forEach((_, tIdx) => {
+                        const st = userProgress[`ST_${sIdx}_${tIdx}`];
+                        total++;
+                        if (st?.q !== true && !st?.aulaAt && !topicSessions(st).length) { notStarted++; subjects.add(sIdx); }
+                    });
+                });
+                return { tag, total, notStarted, subjects: subjects.size };
+            });
+            return { agendaTopics, agendaSubjects: agendaSubjects.size, errorsDue: errors.length, errorsLate, contests };
+        }
+
+        function renderLateSummaryPanel() {
+            const sum = getLateSummary();
+            const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+            const row = (count, title, detail, onclick, tone) => `
+                <button type="button" onclick="${onclick}" class="w-full flex items-center gap-4 p-3 rounded-xl border text-left hover:bg-white/60 dark:hover:bg-gray-800/60 ${count ? tone : 'border-gray-200 dark:border-gray-800'}">
+                  <span class="text-2xl font-black min-w-[2.5rem] text-center ${count ? '' : 'text-gray-400'}">${count}</span>
+                  <span class="min-w-0">
+                    <span class="block text-sm font-bold text-gray-800 dark:text-slate-100">${title}</span>
+                    <span class="block text-xs text-gray-500 dark:text-slate-400">${detail}</span>
+                  </span>
+                </button>`;
+            const red = 'border-red-300 dark:border-red-800 text-red-600 dark:text-red-300';
+            const amber = 'border-amber-300 dark:border-amber-800 text-amber-600 dark:text-amber-300';
+            return `
+              <div class="space-y-2">
+                ${row(sum.agendaTopics, 'revisões atrasadas na Agenda', sum.agendaTopics ? `em ${plural(sum.agendaSubjects, 'matéria', 'matérias')}` : 'Nenhuma revisão atrasada', "setViewMode('history')", red)}
+                ${row(sum.errorsDue, 'revisões no Caderno de erros', sum.errorsDue ? `${sum.errorsLate} atrasadas · ${sum.errorsDue - sum.errorsLate} para hoje` : 'Nada para revisar hoje', "setViewMode('upcoming')", red)}
+                ${sum.contests.map(c => row(c.notStarted, `tópicos não começados${c.tag ? ` · ${escapeHtml(c.tag)}` : ''}`, c.total ? `de ${c.total} tópicos, em ${plural(c.subjects, 'matéria', 'matérias')}` : 'Nenhuma matéria com essa tag', "setViewMode('cycle')", amber)).join('')}
+              </div>`;
+        }
+
+        function renderNextActionTabs(actions) {
+            const tab = (id, label, badge) => `<button type="button" onclick="setNextActionTab('${id}')" class="px-3 py-1.5 rounded-lg text-xs font-bold ${nextActionTab === id ? 'bg-indigo-600 text-white' : 'text-gray-600 dark:text-slate-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/40'}">${label}${badge ? ` <span class="ml-1 px-1.5 rounded-full bg-red-500 text-white text-[10px]">${badge}</span>` : ''}</button>`;
+            const sum = getLateSummary();
+            const lateCount = sum.agendaTopics + sum.errorsDue;
+            return `
+              <div class="col-span-full">
+                <div class="flex gap-1 mb-2">${tab('next', 'O que fazer agora?', 0)}${tab('late', 'Em atraso', lateCount)}</div>
+                ${nextActionTab === 'late'
+                    ? `<div class="p-5 rounded-2xl border border-indigo-200 dark:border-indigo-800 bg-gradient-to-br from-indigo-50 to-white dark:from-indigo-950/50 dark:to-gray-900 shadow-sm">${renderLateSummaryPanel()}</div>`
+                    : renderNextActionPanel(actions)}
+              </div>`;
+        }
+
         function renderDesktopNextActionPanel() {
             const host = document.getElementById('desktop-next-action-panel');
             if (!host) return;
-            host.innerHTML = renderNextActionPanel(getStudyDecisionActions(4));
+            host.innerHTML = renderNextActionTabs(getStudyDecisionActions(4));
         }
 
         // -----------------------------
@@ -4984,7 +5123,7 @@
             const studiedCount = activeKeys.filter(k => userProgress[k]?.q === true).length;
             const coveragePct = activeKeys.length ? Math.round((studiedCount / activeKeys.length) * 100) : 0;
             const decisionActions = getStudyDecisionActions(4);
-            const nextActionPanel = isMobileViewport() ? renderNextActionPanel(decisionActions) : '';
+            const nextActionPanel = isMobileViewport() ? renderNextActionTabs(decisionActions) : '';
             const allSessions = activeKeys.flatMap(k => topicSessions(userProgress[k]));
             const since30 = Date.now() - 30 * 86400000;
             const recentScored = allSessions.filter(s => s.at >= since30 && s.questions > 0);
@@ -5003,7 +5142,7 @@
             const summary = `
                       <div class="col-span-full bg-white dark:bg-gray-900 p-5 rounded-2xl shadow-sm border border-indigo-100 dark:border-indigo-800">
                         <div class="flex items-center justify-between gap-3 flex-wrap mb-4">
-                          <div><div class="text-[10px] uppercase tracking-wider font-bold text-indigo-500">Aprendizagem ativa ${learningConfig.activeTag ? '• ' + escapeHtml(learningConfig.activeTag) : ''}</div><h3 class="font-bold text-gray-800 dark:text-slate-100">${learningConfig.mode === 'final' ? 'Reta final' : 'Método 25/50 dias'}</h3></div>
+                          <div><div class="text-[10px] uppercase tracking-wider font-bold text-indigo-500">Aprendizagem ativa ${activeTagList().length ? '• ' + escapeHtml(activeTagList().join(' · ')) : ''}</div><h3 class="font-bold text-gray-800 dark:text-slate-100">${learningConfig.mode === 'final' ? 'Reta final' : 'Método 25/50 dias'}</h3></div>
                           <button type="button" onclick="startRandomTest()" class="px-4 py-2 rounded-xl bg-[#7667a8] hover:bg-[#655792] text-white text-xs font-bold">Iniciar teste aleatório</button>
                         </div>
                         <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 text-center">
@@ -5423,6 +5562,17 @@
                             >
                               ${hideDoneTopicsInCycle ? 'Mostrar tópicos concluídos' : 'Esconder tópicos concluídos'}
                             </button>
+                            <button
+                              type="button"
+                              onclick="toggleCycleByIncidence()"
+                              title="Dentro de cada matéria, mostra primeiro os tópicos com maior incidência (CAI %)"
+                              class="text-xs font-bold px-3 py-2 rounded-lg border ${learningConfig.cycleByIncidence
+                            ? 'bg-amber-500 text-white border-amber-500'
+                            : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-slate-200 border-gray-200 dark:border-gray-700'
+                        }"
+                            >
+                              Mais cobrados primeiro: ${learningConfig.cycleByIncidence ? 'ligado' : 'desligado'}
+                            </button>
                           </div>
                         </div>
                       </div>
@@ -5464,6 +5614,7 @@
                                 return 100 + pct;
                             };
                             order.sort((a, b) =>
+                                compareCycleIncidence(sIdx, a, b) ||
                                 (decisionRank(a) - decisionRank(b)) ||
                                 ((queuePosition.get(a) ?? 0) - (queuePosition.get(b) ?? 0))
                             );
@@ -5615,12 +5766,13 @@
 
                         const checked = !!(userProgress[storageKey].agendaDone?.[i]);
                         const disabled = (!allow || !hasPlanned);
+                        const overdue = hasPlanned && allow && !checked && new Date(planned[i]).setHours(0, 0, 0, 0) < new Date().setHours(0, 0, 0, 0);
 
                         return `
                                   <td class="p-2 text-center align-middle">
                       <div class="flex items-center justify-center gap-2 flex-wrap">
 
-                                      <span>${label}</span>
+                                      <span class="${overdue ? 'text-red-500 font-bold' : ''}" ${overdue ? 'title="Revisão atrasada"' : ''}>${label}</span>
                                       <input
                                         type="checkbox"
                                         class="checkbox-custom accent-indigo-600"
@@ -6297,6 +6449,8 @@ Para domínio provável: 3 testes sem consulta, em dias diferentes, com média m
                 if (Number.isFinite(importedTarget)) learningConfig.masteryTarget = Math.max(60, Math.min(100, importedTarget));
                 const importedUseWeights = getAnyCell(first, ['USE_SUBJECT_WEIGHTS', 'USAR_PESOS_MATERIAS', 'PESOS_ATIVOS']);
                 if (importedUseWeights !== undefined && importedUseWeights !== '') learningConfig.useSubjectWeights = parseBool(importedUseWeights);
+                const importedCycleIncidence = getAnyCell(first, ['CYCLE_BY_INCIDENCE']);
+                if (importedCycleIncidence !== undefined && importedCycleIncidence !== '') learningConfig.cycleByIncidence = parseBool(importedCycleIncidence);
                 const importedStatusFragile = getAnyCell(first, ['STATUS_FRAGILE_ENABLED', 'STATUS_FRAGIL_ATIVO', 'FRAGIL_ATIVO']);
                 const importedStatusBuilding = getAnyCell(first, ['STATUS_BUILDING_ENABLED', 'STATUS_CONSOLIDANDO_ATIVO', 'CONSOLIDANDO_ATIVO']);
                 const importedStatusStrong = getAnyCell(first, ['STATUS_STRONG_ENABLED', 'STATUS_FORTE_ATIVO', 'FORTE_ATIVO']);
@@ -6561,6 +6715,7 @@ Para domínio provável: 3 testes sem consulta, em dias diferentes, com média m
                             ACTIVE_TAG: learningConfig.activeTag || '',
                             MASTERY_TARGET: learningConfig.masteryTarget || 80,
                             USE_SUBJECT_WEIGHTS: learningConfig.useSubjectWeights === false ? 'FALSE' : 'TRUE',
+                            CYCLE_BY_INCIDENCE: learningConfig.cycleByIncidence ? 'TRUE' : 'FALSE',
                             STATUS_FRAGILE_ENABLED: learningConfig.statusFragileEnabled === false ? 'FALSE' : 'TRUE',
                             STATUS_BUILDING_ENABLED: learningConfig.statusBuildingEnabled === false ? 'FALSE' : 'TRUE',
                             STATUS_STRONG_ENABLED: learningConfig.statusStrongEnabled === false ? 'FALSE' : 'TRUE',
@@ -6649,7 +6804,7 @@ Para domínio provável: 3 testes sem consulta, em dias diferentes, com média m
                                   <input id="topic-total-questions" type="number" min="0" value="${totals.questions}" class="mt-1 w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-950 border dark:border-gray-700 text-sm" />
                                 </label>
                                 <label class="text-xs font-bold text-gray-600 dark:text-slate-300">Erros totais
-                                  <input id="topic-total-errors" type="number" min="0" placeholder="Quantas errei" value="${totals.questions ? totals.questions - totals.correct : ''}" class="mt-1 w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-950 border dark:border-gray-700 text-sm" />
+                                  <input id="topic-total-errors" type="number" min="0" placeholder="0" value="${totals.questions ? totals.questions - totals.correct : ''}" class="mt-1 w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-950 border dark:border-gray-700 text-sm" />
                                 </label>
                               </div>
                               <p id="topic-total-score" class="text-xs font-semibold text-gray-500 dark:text-slate-400" aria-live="polite"></p>
@@ -7354,6 +7509,21 @@ Para domínio provável: 3 testes sem consulta, em dias diferentes, com média m
 
             if (!active) {
                 startStudyTimer(sIdx);
+                return;
+            }
+
+            // Timer rodando em outra matéria: pergunta se quer trocar.
+            if (Number(active.subjectIndex) !== Number(sIdx)) {
+                const elapsed = formatStudyTimerClock(studyTimerDisplayMs(active));
+                showModal(
+                    'Trocar o timer?',
+                    `O timer de ${active.subjectName} está em ${elapsed}.\nQuer finalizar esse timer (o tempo fica salvo) e começar o de ${subject.materia}?`,
+                    [
+                        { label: 'Cancelar', primary: false },
+                        { label: `Ver timer de ${active.subjectName}`, primary: false, onClick: () => showStudyTimerModal(active.subjectIndex) },
+                        { label: 'Finalizar e começar', primary: true, onClick: () => { finalizeStudyTimer('stopped'); startStudyTimer(sIdx); } }
+                    ]
+                );
                 return;
             }
 
@@ -8681,6 +8851,8 @@ ${res.path}`);
         window.appendImportWithPicker = appendImportWithPicker;
 
         window.setSubjectTopicSortMode = setSubjectTopicSortMode;
+        window.toggleCycleByIncidence = toggleCycleByIncidence;
+        window.setNextActionTab = setNextActionTab;
         window.moveTopicUpInSubject = moveTopicUpInSubject;
         window.moveTopicDownInSubject = moveTopicDownInSubject;
         window.toggleHiddenEverywhere = toggleHiddenEverywhere;
