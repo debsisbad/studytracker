@@ -3148,7 +3148,7 @@
         }
 
         // Campo de tags com as tags já usadas no app como botões (clique seleciona/remove).
-        function buildTagPicker(initialTags, descriptionText) {
+        function buildTagPicker(initialTags, descriptionText, onChange = null) {
             const wrapper = document.createElement('div');
             wrapper.className = 'space-y-4';
 
@@ -3211,6 +3211,7 @@
 
                         input.value = normalizeTagsList(next).join(', ');
                         renderExistingTagButtons();
+                        if (onChange) onChange(normalizeTagsList(input.value));
                     };
                     tagBox.appendChild(button);
                 });
@@ -3665,10 +3666,25 @@
             if (mode) mode.value = learningConfig.mode;
             if (exam) exam.value = learningConfig.examDate || '';
             const tagHost = document.getElementById('settings-active-tag-picker');
-            if (tagHost) {
-                const picker = buildTagPicker(activeTagList(), 'Clique nas tags dos concursos que está estudando. Pode escolher mais de uma. Deixe vazio para usar todas as matérias.');
+            // A tela de Configurações é redesenhada com frequência (ex.: sincronização da nuvem).
+            // Só cria o seletor uma vez, para não perder as tags que você acabou de clicar.
+            if (tagHost && !document.getElementById('settings-active-tag')) {
+                const applyActiveTags = (tags) => {
+                    learningConfig.activeTag = tags.join(', ');
+                    saveLearningConfig();
+                    updateStats();
+                    renderDesktopNextActionPanel();
+                };
+                const picker = buildTagPicker(activeTagList(), 'Clique nas tags dos concursos que está estudando. Pode escolher mais de uma. Vale na hora. Deixe vazio para usar todas as matérias.', applyActiveTags);
                 picker.input.id = 'settings-active-tag';
+                picker.input.addEventListener('change', () => applyActiveTags(normalizeTagsList(picker.input.value)));
                 tagHost.replaceChildren(picker.element);
+            } else if (tagHost && document.activeElement?.id !== 'settings-active-tag') {
+                const input = document.getElementById('settings-active-tag');
+                if (normalizeTagsList(input.value).join(', ') !== activeTagList().join(', ')) {
+                    input.value = activeTagList().join(', ');
+                    input.dispatchEvent(new Event('input'));
+                }
             }
             if (mastery) mastery.value = learningConfig.masteryTarget || 80;
             if (useWeights) useWeights.checked = learningConfig.useSubjectWeights !== false;
@@ -5080,11 +5096,9 @@
 
         function renderNextActionTabs(actions) {
             const tab = (id, label, badge) => `<button type="button" onclick="setNextActionTab('${id}')" class="px-3 py-1.5 rounded-lg text-xs font-bold ${nextActionTab === id ? 'bg-indigo-600 text-white' : 'text-gray-600 dark:text-slate-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/40'}">${label}${badge ? ` <span class="ml-1 px-1.5 rounded-full bg-red-500 text-white text-[10px]">${badge}</span>` : ''}</button>`;
-            const sum = getLateSummary();
-            const lateCount = sum.agendaTopics + sum.errorsDue;
             return `
               <div class="col-span-full">
-                <div class="flex gap-1 mb-2">${tab('next', 'O que fazer agora?', 0)}${tab('late', 'Em atraso', lateCount)}</div>
+                <div class="flex gap-1 mb-2">${tab('next', 'O que fazer agora?', 0)}${tab('late', 'Em atraso', 0)}</div>
                 ${nextActionTab === 'late'
                     ? `<div class="p-5 rounded-2xl border border-indigo-200 dark:border-indigo-800 bg-gradient-to-br from-indigo-50 to-white dark:from-indigo-950/50 dark:to-gray-900 shadow-sm">${renderLateSummaryPanel()}</div>`
                     : renderNextActionPanel(actions)}
