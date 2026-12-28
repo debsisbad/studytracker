@@ -1554,9 +1554,21 @@
         // Filtro do Ciclo Intercalado por tag
         let cycleTagFilter = localStorage.getItem('study_cycle_tag_filter_v1') || '';
 
+        // Pode ter várias tags ao mesmo tempo (guardadas separadas por vírgula).
+        // Clicar numa tag liga ou desliga só ela; "Todas" limpa o filtro.
+        function cycleTagFilterList() {
+            return normalizeTagsList(cycleTagFilter || '');
+        }
+
         function setCycleTagFilter(tag) {
             const cleanTag = String(tag || '').trim();
-            cycleTagFilter = (cleanTag && normKey(cycleTagFilter) === normKey(cleanTag)) ? '' : cleanTag;
+            if (!cleanTag) {
+                cycleTagFilter = '';
+            } else {
+                const current = cycleTagFilterList();
+                const has = current.some(t => normKey(t) === normKey(cleanTag));
+                cycleTagFilter = (has ? current.filter(t => normKey(t) !== normKey(cleanTag)) : [...current, cleanTag]).join(', ');
+            }
 
             if (cycleTagFilter) {
                 localStorage.setItem('study_cycle_tag_filter_v1', cycleTagFilter);
@@ -1568,9 +1580,9 @@
         }
 
         function subjectHasCycleTag(subject, tag) {
-            if (!tag) return true;
-            const wanted = normKey(tag);
-            return normalizeTagsList(subject?.tags || []).some(t => normKey(t) === wanted);
+            const wanted = normalizeTagsList(tag || '').map(normKey);
+            if (!wanted.length) return true;
+            return normalizeTagsList(subject?.tags || []).some(t => wanted.includes(normKey(t)));
         }
 
         function getCycleTagOptions() {
@@ -1602,7 +1614,7 @@
 
             const allActive = !cycleTagFilter;
             const buttons = options.map(({ tag, count }) => {
-                const active = normKey(cycleTagFilter) === normKey(tag);
+                const active = cycleTagFilterList().some(t => normKey(t) === normKey(tag));
                 const encodedTag = encodeURIComponent(tag);
 
                 return `
@@ -1610,7 +1622,7 @@
                             type="button"
                             onclick="setCycleTagFilter(decodeURIComponent('${encodedTag}'))"
                             class="cycle-tag-filter ${active ? 'active' : ''}"
-                            title="Mostrar somente matérias com a tag ${escapeHtmlAttr(tag)}"
+                            title="${active ? 'Tirar' : 'Incluir'} a tag ${escapeHtmlAttr(tag)} no filtro (pode escolher várias)"
                           >
                             ${escapeHtml(tag)} <span class="opacity-70">(${count})</span>
                           </button>
@@ -3318,9 +3330,10 @@
                                     .filter((item) => normKey(item) !== key);
                             });
 
-                            if (normKey(cycleTagFilter) === key) {
-                                cycleTagFilter = '';
-                                localStorage.removeItem('study_cycle_tag_filter_v1');
+                            if (cycleTagFilterList().some(t => normKey(t) === key)) {
+                                cycleTagFilter = cycleTagFilterList().filter(t => normKey(t) !== key).join(', ');
+                                if (cycleTagFilter) localStorage.setItem('study_cycle_tag_filter_v1', cycleTagFilter);
+                                else localStorage.removeItem('study_cycle_tag_filter_v1');
                             }
 
                             save();
@@ -4788,7 +4801,40 @@
             if (currentSubject) currentSubject = subjectNameUpper(currentSubject);
         }
 
+        // Duas abas (ou janelas) do app abertas ao mesmo tempo dividem os mesmos dados salvos,
+        // mas cada uma tem sua cópia na memória. Quando outra aba muda os dados, esta recarrega,
+        // para não gravar a cópia antiga por cima (era isso que fazia o "Desfazer" voltar sozinho).
+        const STUDY_CROSS_TAB_KEYS = new Set([
+            'study_tracker_v3', 'study_edital_names_v2', 'study_learning_config_v1',
+            'study_topic_queue_v1', 'study_subject_queue_v1', 'study_subject_touch_v1'
+        ]);
+        let studyStaleFromOtherTab = false;
+
+        function studyAnyModalOpen() {
+            return ['custom-modal'].some(id => {
+                const el = document.getElementById(id);
+                return el && getComputedStyle(el).display !== 'none' && !el.classList.contains('hidden');
+            });
+        }
+
+        window.addEventListener('storage', (event) => {
+            if (!event.key || !STUDY_CROSS_TAB_KEYS.has(event.key) || event.oldValue === event.newValue) return;
+            studyStaleFromOtherTab = true;
+            // Não recarrega no meio de um formulário aberto; o save() abaixo cuida disso.
+            if (document.hidden || !studyAnyModalOpen()) location.reload();
+        });
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && studyStaleFromOtherTab && !studyAnyModalOpen()) location.reload();
+        });
+
         function save() {
+            if (studyStaleFromOtherTab) {
+                // Esta aba está com dados antigos: não grava nada e recarrega.
+                showModal('Dados alterados em outra aba', 'O Study Tracker foi alterado em outra aba ou janela. Esta página vai recarregar com os dados atuais. Se for preciso, refaça a última ação.', [
+                    { label: 'Recarregar', primary: true, onClick: () => location.reload() }
+                ]);
+                return;
+            }
             uppercaseSubjectNames();
             localStorage.setItem('study_tracker_v3', JSON.stringify(userProgress));
             localStorage.setItem('study_edital_names_v2', JSON.stringify(edital));
@@ -5665,7 +5711,7 @@
 
                     if (list.length === 0) {
                         const message = cycleTagFilter
-                            ? `Nenhuma matéria visível possui a tag <b>${escapeHtml(cycleTagFilter)}</b>.`
+                            ? `Nenhuma matéria visível possui ${cycleTagFilterList().length > 1 ? 'as tags' : 'a tag'} <b>${escapeHtml(cycleTagFilterList().join(' ou '))}</b>.`
                             : (hideDoneTopicsInCycle
                                 ? 'Não há tópicos pendentes para exibir com o filtro atual.'
                                 : 'Nenhuma matéria disponível no Ciclo Intercalado.');
